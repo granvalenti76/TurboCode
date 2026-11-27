@@ -112,6 +112,45 @@ public final class SettingsStore {
     }
     public private(set) var credentialError: String?
 
+    /// Whether a Brave Search key is saved. Observed by the home connector
+    /// row, which shows the Web Search switch only when the key exists. The
+    /// check reads presence, never the secret, and cannot prompt.
+    public private(set) var webSearchCredentialConfigured = WebSearchFeature.hasCredential
+
+    /// Whether `web_search` tries the user's SearXNG instance first. Stored in
+    /// UserDefaults, where `WebSearchFeature` reads it off the main actor.
+    public var searxngEnabled = UserDefaults.standard.bool(forKey: WebSearchFeature.searxngEnabledKey) {
+        didSet { UserDefaults.standard.set(searxngEnabled, forKey: WebSearchFeature.searxngEnabledKey) }
+    }
+
+    /// The SearXNG instance the user picked; kept when SearXNG is turned off,
+    /// so switching between instances and back costs no retyping.
+    public var searxngURL = UserDefaults.standard.string(forKey: WebSearchFeature.searxngURLKey) ?? "" {
+        didSet { UserDefaults.standard.set(searxngURL, forKey: WebSearchFeature.searxngURLKey) }
+    }
+
+    /// Whether any web search provider is ready; the home switch shows then.
+    public var webSearchAvailable: Bool {
+        webSearchCredentialConfigured
+            || (searxngEnabled && SearXNGClient.searchURL(for: searxngURL) != nil)
+    }
+
+    /// Saves the Brave key on explicit confirmation, unlike the DeepSeek field
+    /// which writes per keystroke: a half-typed key would show the switch.
+    func saveWebSearchKey(_ key: String) throws {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        try CredentialStore.set(trimmed, for: WebSearchFeature.credentialAccount)
+        webSearchCredentialConfigured = true
+    }
+
+    /// Deletes the key. Sessions that had the switch on lose `web_search` at
+    /// their next rebuild; until then the tool answers that no key is saved.
+    func removeWebSearchKey() throws {
+        try CredentialStore.set("", for: WebSearchFeature.credentialAccount)
+        webSearchCredentialConfigured = false
+    }
+
     // Write settings
     public var writeWorkspaceRoot: String = ""
     public var inlineCompletionEnabled: Bool = true

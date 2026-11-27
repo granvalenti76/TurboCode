@@ -35,6 +35,7 @@ struct ConnectorsView: View {
                         )
                     }
                     safariCard
+                    webSearchCard
                 }
                 skillsSection
             }
@@ -160,6 +161,42 @@ struct ConnectorsView: View {
                 // Same rule as connectors: a rebuild would cut a running turn.
                 isEnabled: !isStudio && !chatStore.busy
             )
+        }
+    }
+
+    // MARK: Web Search
+
+    /// Listed with the connectors because it shares their per-session switch,
+    /// though it reaches a search service rather than an app on this Mac.
+    /// Without a provider the card points to Settings instead of offering a
+    /// switch that would build no tool.
+    private var webSearchCard: some View {
+        let available = settings.webSearchAvailable
+        return ConnectorCard(
+            systemImage: WebSearchFeature.systemImage,
+            name: WebSearchFeature.displayName,
+            summary: WebSearchFeature.summary,
+            status: available
+                ? .init(text: webSearchProviderText, tone: .neutral)
+                : .init(text: "Set up SearXNG or a Brave key in Settings › Permissions", tone: .attention),
+            scope: "This session",
+            isOn: Binding(
+                get: { available && chatStore.activeConversation?.connectors.contains(WebSearchFeature.id) == true },
+                set: { enabled in Task { await chatStore.setWebSearch(enabled: enabled) } }
+            ),
+            // Same rule as connectors: a rebuild would cut a running turn.
+            isEnabled: available && !chatStore.busy
+        )
+    }
+
+    /// Names the providers in the order `web_search` tries them.
+    private var webSearchProviderText: String {
+        let searxng = settings.searxngEnabled
+            && SearXNGClient.searchURL(for: settings.searxngURL) != nil
+        switch (searxng, settings.webSearchCredentialConfigured) {
+        case (true, true): return "SearXNG first, Brave if it fails"
+        case (true, false): return "Through your SearXNG instance"
+        default: return "Through Brave Search"
         }
     }
 

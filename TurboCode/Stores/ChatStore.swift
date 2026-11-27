@@ -714,6 +714,30 @@ public final class ChatStore {
         return true
     }
 
+    /// Turns Web Search on or off for the active session, in Coding and
+    /// Studio alike. Same rules as `setConnector`: no change mid-turn, and the
+    /// session is rebuilt with or without `web_search`. Refused without a
+    /// configured provider, so the stored switch never claims a tool the
+    /// session lacks.
+    @discardableResult
+    func setWebSearch(enabled: Bool) async -> Bool {
+        guard !busy else { return false }
+        guard !enabled || WebSearchFeature.isAvailable else { return false }
+        if activeConversation == nil { await ensureActiveThread() }
+        guard let conversation = activeConversation else { return false }
+        conversationStore.setConnectors(
+            MCPConnectorCatalog.ids(
+                conversation.connectors,
+                setting: WebSearchFeature.id,
+                enabled: enabled
+            ),
+            for: conversation.id
+        )
+        await persistConversationMetadata(for: conversation.id)
+        _ = await profileSelectionCoordinator.rebuildSession()
+        return true
+    }
+
     // MARK: System prompt trials
 
     /// Opens a new chat, in the kind of session the user is in, that runs a

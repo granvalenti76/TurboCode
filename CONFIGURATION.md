@@ -262,6 +262,40 @@ session (`connectors` in the session file) and is empty by default.
 Safari keeps its single switch for all Coding sessions; the Connectors page
 shows the same value.
 
+## Web Search
+
+Web Search gives a session the `web_search` tool. Two providers can back it,
+and both are set in **Settings › Permissions › Web Search**:
+
+- **SearXNG** (free): turn on **Use SearXNG first** and enter an instance URL,
+  either your own (for example `http://localhost:8080`) or one picked from the
+  public directory at [searx.space](https://searx.space). The instance must
+  allow JSON results (`search.formats` includes `json` in its `settings.yml`);
+  many public instances do not, and **Verify** reports it. The switch and URL
+  are stored in UserDefaults (`webSearch.searxngEnabled`,
+  `webSearch.searxngURL`). Results are the engines' short summaries.
+- **Brave Search** (paid): save an API key. It is stored in the Keychain
+  (account `brave-search`), never in a file. Brave's LLM Context API
+  (`POST https://api.search.brave.com/res/v1/llm/context`) returns the relevant
+  text of each page. **Verify** runs one search and shows the monthly quota.
+
+With both configured, SearXNG is tried first; Brave answers only when SearXNG
+fails (unreachable, JSON disabled, rate limited), and the model is told which
+provider answered. An empty SearXNG result does not fall back.
+
+With a provider configured, a **Web Search** switch appears next to the
+connectors on the Coding and Studio home views and on the Connectors page. It
+is off in every new session; the choice is saved with the session as the
+`web-search` entry of `connectors`.
+
+The tool runs on the Mac in both domains, so the key never enters the Studio
+VM and a SearXNG instance on `localhost` is reachable from Studio too. Only the
+model's query (plus an optional freshness filter, and for Brave a country
+code) is sent, to Brave's fixed host or to the SearXNG URL you entered; the
+model never chooses a URL. The context budget per search is an eighth of the
+model's `contextWindowTokens`, between 1,024 and 8,192 tokens; Apple's
+on-device model uses 1,024. Delegated workers never receive the tool.
+
 ## Studio
 
 Studio runs multi-purpose work in one managed Linux VM built on Apple

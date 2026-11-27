@@ -76,6 +76,11 @@ final class ProfileSelectionCoordinator {
         configuration.systemPromptBuilderEnabled = activeConversation.map {
             SystemPromptBuilderFeature.isEnabled(ids: $0.connectors, domain: $0.domain)
         } ?? false
+        // Checked at build time: removing every provider in Settings takes
+        // the tool out of the next rebuilt session even if the switch stays on.
+        configuration.webSearchEnabled = activeConversation.map {
+            WebSearchFeature.isEnabled(ids: $0.connectors, isAvailable: WebSearchFeature.isAvailable)
+        } ?? false
         // A "Try" chat runs the prompt under trial in place of its profile's,
         // always at its current version. Applied here because, like the
         // connectors, it belongs to the conversation, not to the profile.

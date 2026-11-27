@@ -170,6 +170,11 @@
 		B000000000000000000000f7 /* TurboCode/Services/Chat/SystemPromptLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000f7 /* TurboCode/Services/Chat/SystemPromptLibrary.swift */; };
 		B000000000000000000000f8 /* TurboCode/Tools/SaveSystemPromptTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000f8 /* TurboCode/Tools/SaveSystemPromptTool.swift */; };
 		B000000000000000000000f9 /* TurboCode/Services/Chat/SystemPromptBuilderFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000f9 /* TurboCode/Services/Chat/SystemPromptBuilderFeature.swift */; };
+		B000000000000000000000fa /* TurboCode/Tools/WebSearchTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000fa /* TurboCode/Tools/WebSearchTool.swift */; };
+		B000000000000000000000fb /* TurboCode/Services/WebSearch/WebSearchFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000fb /* TurboCode/Services/WebSearch/WebSearchFeature.swift */; };
+		B000000000000000000000fc /* TurboCode/Services/WebSearch/BraveSearchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000fc /* TurboCode/Services/WebSearch/BraveSearchClient.swift */; };
+		B000000000000000000000fd /* TurboCode/Services/WebSearch/WebSearchProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000fd /* TurboCode/Services/WebSearch/WebSearchProvider.swift */; };
+		B000000000000000000000fe /* TurboCode/Services/WebSearch/SearXNGClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000fe /* TurboCode/Services/WebSearch/SearXNGClient.swift */; };
 		C10000000000000000000000 /* FoundationModelsUtilities in Frameworks */ = {isa = PBXBuildFile; productRef = 5E5203CC30053A3A00C554D4 /* FoundationModelsUtilities */; };
 /* End PBXBuildFile section */
 
@@ -360,6 +365,11 @@
 		A000000000000000000000f7 /* TurboCode/Services/Chat/SystemPromptLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/Chat/SystemPromptLibrary.swift; sourceTree = "<group>"; };
 		A000000000000000000000f8 /* TurboCode/Tools/SaveSystemPromptTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Tools/SaveSystemPromptTool.swift; sourceTree = "<group>"; };
 		A000000000000000000000f9 /* TurboCode/Services/Chat/SystemPromptBuilderFeature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/Chat/SystemPromptBuilderFeature.swift; sourceTree = "<group>"; };
+		A000000000000000000000fa /* TurboCode/Tools/WebSearchTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Tools/WebSearchTool.swift; sourceTree = "<group>"; };
+		A000000000000000000000fb /* TurboCode/Services/WebSearch/WebSearchFeature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/WebSearch/WebSearchFeature.swift; sourceTree = "<group>"; };
+		A000000000000000000000fc /* TurboCode/Services/WebSearch/BraveSearchClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/WebSearch/BraveSearchClient.swift; sourceTree = "<group>"; };
+		A000000000000000000000fd /* TurboCode/Services/WebSearch/WebSearchProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/WebSearch/WebSearchProvider.swift; sourceTree = "<group>"; };
+		A000000000000000000000fe /* TurboCode/Services/WebSearch/SearXNGClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/WebSearch/SearXNGClient.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -498,6 +508,11 @@
 				A000000000000000000000f7 /* TurboCode/Services/Chat/SystemPromptLibrary.swift */,
 				A000000000000000000000f8 /* TurboCode/Tools/SaveSystemPromptTool.swift */,
 				A000000000000000000000f9 /* TurboCode/Services/Chat/SystemPromptBuilderFeature.swift */,
+				A000000000000000000000fa /* TurboCode/Tools/WebSearchTool.swift */,
+				A000000000000000000000fb /* TurboCode/Services/WebSearch/WebSearchFeature.swift */,
+				A000000000000000000000fc /* TurboCode/Services/WebSearch/BraveSearchClient.swift */,
+				A000000000000000000000fd /* TurboCode/Services/WebSearch/WebSearchProvider.swift */,
+				A000000000000000000000fe /* TurboCode/Services/WebSearch/SearXNGClient.swift */,
 				A0000000000000000000003e /* TurboCode/Services/Chat/TurboCodeSystemPromptBuilder.swift */,
 				A00000000000000000000041 /* TurboCode/Services/Codex/CodexAppServerClient.swift */,
 				A00000000000000000000042 /* TurboCode/Services/Codex/CodexBackendSession.swift */,
@@ -813,6 +828,11 @@
 				B000000000000000000000f7 /* TurboCode/Services/Chat/SystemPromptLibrary.swift in Sources */,
 				B000000000000000000000f8 /* TurboCode/Tools/SaveSystemPromptTool.swift in Sources */,
 				B000000000000000000000f9 /* TurboCode/Services/Chat/SystemPromptBuilderFeature.swift in Sources */,
+				B000000000000000000000fa /* TurboCode/Tools/WebSearchTool.swift in Sources */,
+				B000000000000000000000fb /* TurboCode/Services/WebSearch/WebSearchFeature.swift in Sources */,
+				B000000000000000000000fc /* TurboCode/Services/WebSearch/BraveSearchClient.swift in Sources */,
+				B000000000000000000000fd /* TurboCode/Services/WebSearch/WebSearchProvider.swift in Sources */,
+				B000000000000000000000fe /* TurboCode/Services/WebSearch/SearXNGClient.swift in Sources */,
 				B0000000000000000000003e /* TurboCode/Services/Chat/TurboCodeSystemPromptBuilder.swift in Sources */,
 				B00000000000000000000041 /* TurboCode/Services/Codex/CodexAppServerClient.swift in Sources */,
 				B00000000000000000000042 /* TurboCode/Services/Codex/CodexBackendSession.swift in Sources */,

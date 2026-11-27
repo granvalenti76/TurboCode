@@ -5,12 +5,16 @@ import SwiftUI
 /// to a new chat. Shared by the Studio and Coding home views.
 struct HomeConnectorRow: View {
     @Environment(ChatStore.self) private var chatStore
+    @Environment(SettingsStore.self) private var settings
 
     let domain: SessionDomain
 
     var body: some View {
         let connectors = MCPConnectorCatalog.all.filter { $0.domains.contains(domain) }
-        if !connectors.isEmpty {
+        // Web Search joins the row only once a provider is configured, so the
+        // switch never offers a tool the session could not build.
+        let showsWebSearch = settings.webSearchAvailable
+        if !connectors.isEmpty || showsWebSearch {
             HStack(spacing: 8) {
                 Text("Connectors")
                     .font(AppTypography.metadata)
@@ -30,6 +34,20 @@ struct HomeConnectorRow: View {
                     .disabled(chatStore.busy)
                     .help(connector.summary)
                     .accessibilityHint("Turns the connector on or off for this session")
+                }
+                if showsWebSearch {
+                    Toggle(isOn: Binding(
+                        get: { chatStore.activeConversation?.connectors.contains(WebSearchFeature.id) == true },
+                        set: { enabled in Task { await chatStore.setWebSearch(enabled: enabled) } }
+                    )) {
+                        Label(WebSearchFeature.displayName, systemImage: WebSearchFeature.systemImage)
+                            .font(AppTypography.metadata)
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .disabled(chatStore.busy)
+                    .help(WebSearchFeature.summary)
+                    .accessibilityHint("Turns web search with Brave on or off for this session")
                 }
                 Button("All connectors") { chatStore.setRoute(.connectors) }
                     .buttonStyle(.link)

@@ -238,6 +238,25 @@ Images a connector returns, such as a view of a sculpture, are shown to models
 with vision and left out for the others. The gateway is never passed to
 delegated workers and is not available to the Codex backend.
 
+### `web_search`
+
+Searches the web and returns numbered sources with their URLs and text. It
+uses your SearXNG instance first when it is on (free, short summaries), and
+Brave Search when a key is saved (paid, the relevant text of each page); Brave
+answers only when SearXNG fails, and the result says which one answered.
+Configure both in **Settings › Permissions › Web Search**. The tool is
+registered only when a provider is configured and you turned **Web Search** on
+for the session, next to the connectors on the home view or in
+**Connectors**. It is off in every new session.
+
+Turning it on is the approval: searches are not confirmed one by one. Only the
+model's query, with an optional freshness filter and country code, is sent, to
+the SearXNG URL you entered or to Brave; the model cannot choose a URL. The
+tool runs on the Mac in Coding and Studio sessions alike, so the key never
+enters the Studio VM. Each search uses
+a context budget sized to the model's window. It is never passed to delegated
+workers.
+
 ## Studio VM tools
 
 Studio sessions have a fixed tool surface: the product guide, Markdown skills
@@ -245,8 +264,10 @@ when installed, and the tools below. They act only inside the isolated
 Studio Linux VM. No Coding profile, default or custom, can include them, and a
 Studio session never receives workspace, Git, Xcode, SwiftPM, Safari, Xcode
 MCP, plugin, or delegation tools that could read or change the Mac. The one
-exception is `connector`, and only in a session where you enabled a connector:
-it talks to a named app, not to the Mac's shell or files.
+exceptions are `connector`, only in a session where you enabled a connector
+(it talks to a named app, not to the Mac's shell or files), and `web_search`,
+only in a session where you turned it on (it sends a query to SearXNG or
+Brave and reads nothing on the Mac).
 
 ### `vm_exec`
 
