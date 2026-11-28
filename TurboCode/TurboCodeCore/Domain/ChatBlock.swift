@@ -27,6 +27,9 @@ nonisolated public struct ChatBlock: Identifiable, Sendable, Hashable {
     public var workspaceListing: WorkspaceListingBlock?
     public var pluginWidget: TypeScriptPluginWidgetReceipt?
     public var editorialPublication: EditorialPublicationBlock?
+    /// Set after init rather than through the initializer so the many
+    /// existing `ChatBlock(...)` call sites stay unchanged.
+    public var taskList: TaskListBlock?
     var steeringDelivery: SteeringDeliveryMetadata?
     /// Live-session previews only. `StoredBlock` deliberately has no counterpart:
     /// image bytes are not persisted, and the file names survive in `text`.
@@ -79,6 +82,58 @@ nonisolated public enum ChatBlockKind: String, Sendable, Hashable, CaseIterable 
     case workspaceListing = "workspace_listing"
     case pluginWidget = "plugin_widget"
     case editorialPublication = "editorial_publication"
+    case taskList = "task_list"
+}
+
+// MARK: - Task List Block
+
+/// The steps the model is working through, drawn by `TaskListWidget` above
+/// its reply. One block per list: `task_list` updates it in place by `id`,
+/// so the widget stays where it first appeared while dots fill in.
+nonisolated public struct TaskListBlock: Sendable, Hashable, Codable, Identifiable {
+    nonisolated public enum StepState: String, Sendable, Hashable, Codable {
+        case pending
+        case active
+        case done
+    }
+
+    nonisolated public struct Step: Sendable, Hashable, Codable {
+        public var title: String
+        public var state: StepState
+
+        public init(title: String, state: StepState = .pending) {
+            self.title = title
+            self.state = state
+        }
+    }
+
+    public let id: String
+    public var title: String
+    public var steps: [Step]
+
+    public init(id: String = UUID().uuidString, title: String, steps: [Step]) {
+        self.id = id
+        self.title = title
+        self.steps = steps
+    }
+
+    public var completedCount: Int { steps.filter { $0.state == .done }.count }
+
+    /// The text form the model sees after each call and in rebuilt history.
+    /// It lives here, not in the tool, because handoff code in other targets
+    /// shares this file but not the tool.
+    public var summary: String {
+        let lines = steps.enumerated().map { index, step in
+            let mark = switch step.state {
+            case .pending: " "
+            case .active: ">"
+            case .done: "x"
+            }
+            return "[\(mark)] \(index + 1). \(step.title)"
+        }
+        return "Task list \"\(title)\" (\(completedCount) of \(steps.count) done):\n"
+            + lines.joined(separator: "\n")
+    }
 }
 
 // MARK: - Editorial Publication Block

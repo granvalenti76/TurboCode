@@ -444,7 +444,11 @@ nonisolated enum ModelSessionFactory {
                     .createSkill,
                     .safariMCP,
                     .connector,
-                    .webSearch
+                    .webSearch,
+                    // StandaloneProfile builds the workspace tools itself;
+                    // anything it does not know must be listed here or the
+                    // catalog assignment is silently dropped.
+                    .taskList
                 ],
             repositoryMapContextTokens: activeRemoteConfiguration?.contextWindowTokens
                 ?? 32_768,
@@ -885,6 +889,8 @@ nonisolated enum ModelSessionFactory {
                         contextWindowTokens: configuration.activeRemoteModel?.contextWindowTokens
                     )
                 )
+            case .taskList:
+                return TaskListTool(receiptRegistry: receiptRegistry)
             case .loadSkill:
                 guard !configuration.availableSkills.isEmpty else { return nil }
                 return LoadSkillTool(skills: configuration.availableSkills)

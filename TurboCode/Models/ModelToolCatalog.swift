@@ -40,6 +40,9 @@ nonisolated enum ToolCapabilityID: String, CaseIterable, Codable, Sendable, Hash
     /// Cowork session: it runs on the Mac, so the key never enters the VM.
     case webSearch = "web_search"
     case loadSkill = "load_skill"
+    /// Progress widget for multi-step work. It only produces a receipt, so
+    /// it is the one non-VM tool that every Studio session holds by default.
+    case taskList = "task_list"
     case createSkill = "create_skill"
     case delegateTask = "delegate_task"
     case callPowerfulModel = "call_powerful_model"
@@ -299,6 +302,14 @@ nonisolated enum ModelToolCatalog {
             hasNativePresentation: false
         ),
         .init(
+            id: .taskList,
+            name: "Task List",
+            summary: "Show the steps of a multi-step task and mark each one as it finishes.",
+            category: .orchestration,
+            systemImage: "checklist",
+            hasNativePresentation: true
+        ),
+        .init(
             id: .loadSkill,
             name: "Load Skill",
             summary: "Load a matching workspace skill on demand.",
@@ -380,6 +391,9 @@ nonisolated enum ModelToolCatalog {
     private static let coworkMemberships: [(ToolCapabilityID, ToolAvailabilityRequirement)] = [
         (.turboCodeGuide, .always),
         (.loadSkill, .skills),
+        // Draws progress on the Mac and touches neither the Mac nor the VM.
+        // Required, not optional: the user wants it in every Studio session.
+        (.taskList, .always),
         (.vmExec, .coworkVM),
         (.vmFile, .coworkVM),
         (.vmExport, .coworkVM),
@@ -526,7 +540,7 @@ nonisolated enum ModelToolCatalog {
 
     private static func requirement(for id: ToolCapabilityID) -> ToolAvailabilityRequirement {
         switch id {
-        case .turboCodeGuide: .always
+        case .turboCodeGuide, .taskList: .always
         case .listWorkspace, .readFile, .searchWorkspace, .fileSystem, .git,
              .bash, .swiftPackageManager, .editFile, .writeOnDevice, .removeFile,
              .createSkill: .workspace
@@ -575,6 +589,7 @@ nonisolated enum ModelToolCatalog {
                 (.xcodeProject, .capableWorkspace),
                 (.editFile, .workspace),
                 (.loadSkill, .skills),
+                (.taskList, .always),
                 (.createSkill, .workspace)
             ]
         case .orchestrator:
@@ -582,6 +597,7 @@ nonisolated enum ModelToolCatalog {
                 (.listWorkspace, .workspace),
                 (.fileSystem, .workspace),
                 (.loadSkill, .skills),
+                (.taskList, .always),
                 (.createSkill, .workspace),
                 (.callPowerfulModel, .delegateModel)
             ]

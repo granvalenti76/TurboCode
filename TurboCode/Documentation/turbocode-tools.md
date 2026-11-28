@@ -257,6 +257,20 @@ enters the Studio VM. Each search uses
 a context budget sized to the model's window. It is never passed to delegated
 workers.
 
+### `task_list`
+
+Shows the steps of a multi-step request in a light frame above the model's
+reply and marks each one as it finishes: an empty dot for a step not started,
+a ring for the step in progress, a filled dot when it is done. The model calls
+`set` once with two to eight short steps, then `update` with a step number and
+`active` or `done`. Updates change the same frame in place; a new request gets
+a new list, and steps the model never finished stay empty. The frame is saved
+with the session.
+
+It changes nothing on the Mac or in the Studio VM, so it is available in
+Coding sessions (standalone and orchestrator profiles) and in every Studio
+session. Delegated workers and the on-device microtask profile do not get it.
+
 ## Studio VM tools
 
 Studio sessions have a fixed tool surface: the product guide, Markdown skills
@@ -267,7 +281,8 @@ MCP, plugin, or delegation tools that could read or change the Mac. The one
 exceptions are `connector`, only in a session where you enabled a connector
 (it talks to a named app, not to the Mac's shell or files), and `web_search`,
 only in a session where you turned it on (it sends a query to SearXNG or
-Brave and reads nothing on the Mac).
+Brave and reads nothing on the Mac), and `task_list`, in every Studio session
+(it only draws progress in the chat).
 
 ### `vm_exec`
 

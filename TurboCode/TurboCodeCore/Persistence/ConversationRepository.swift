@@ -438,6 +438,7 @@ private extension ChatBlock {
             editorialPublication: stored.editorialPublication
         )
         steeringDelivery = stored.steeringDelivery
+        taskList = stored.taskList
     }
 }
 
@@ -459,6 +460,7 @@ private extension StoredBlock {
             editorialPublication: block.editorialPublication
         )
         stored.steeringDelivery = block.steeringDelivery
+        stored.taskList = block.taskList
         self = stored
     }
 }

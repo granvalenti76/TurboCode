@@ -496,13 +496,26 @@ final class BackgroundDelegationCoordinator {
         "Background task accepted (`\(receipt.taskID)`). TurboCode will report the result when the worker finishes."
     }
 
+    private nonisolated static func taskListBlock(_ list: TaskListBlock, isFinal: Bool) -> ChatBlock? {
+        guard isFinal else { return nil }
+        var block = ChatBlock(id: "task-list-\(list.id)", kind: .taskList, text: list.title)
+        block.taskList = list
+        return block
+    }
+
     /// Converts immutable receipts into the same durable blocks used by live
     /// presentation. Repository-only invalidations intentionally have no row;
     /// the workspace is refreshed when its conversation becomes active.
     private nonisolated static func blocks(
         for artifacts: [BackgroundToolArtifact]
     ) -> [ChatBlock] {
-        artifacts.compactMap { artifact in
+        // A task list emits one receipt per update; only its final state is
+        // kept, so the background result shows one widget per list.
+        var finalTaskLists: [String: Int] = [:]
+        for (offset, artifact) in artifacts.enumerated() {
+            if case .taskList(let list) = artifact.receipt { finalTaskLists[list.id] = offset }
+        }
+        return artifacts.enumerated().compactMap { offset, artifact in
             switch artifact.receipt {
             case .workspaceListing(let listing):
                 ChatBlock(
@@ -531,6 +544,8 @@ final class BackgroundDelegationCoordinator {
                 ChatBlock(kind: .gitCommit, text: "", gitCommit: commit)
             case .repositoryChanged:
                 nil
+            case .taskList(let list):
+                Self.taskListBlock(list, isFinal: finalTaskLists[list.id] == offset)
             }
         }
     }

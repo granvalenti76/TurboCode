@@ -130,6 +130,7 @@ final class ChatTimelineStore {
                 editorialPublication: existing.editorialPublication
             )
             partialBlock.steeringDelivery = existing.steeringDelivery
+            partialBlock.taskList = existing.taskList
             blocks[index] = partialBlock
             if !partialReasoning.isEmpty {
                 blocks.insert(
@@ -329,6 +330,19 @@ final class ChatTimelineStore {
         insertBeforeActivePlaceholderOrAppend(
             ChatBlock(kind: .gitStatus, text: "", gitStatus: status)
         )
+    }
+
+    /// Draws a task list above the reply it belongs to, or updates the one
+    /// already drawn with the same list id in place, so the widget never jumps
+    /// or duplicates while the model marks steps.
+    func presentTaskList(_ list: TaskListBlock) {
+        if let index = blocks.firstIndex(where: { $0.taskList?.id == list.id }) {
+            blocks[index].taskList = list
+            return
+        }
+        var block = ChatBlock(kind: .taskList, text: "")
+        block.taskList = list
+        insertBeforeActivePlaceholderOrAppend(block)
     }
 
     func updateGitCommit(id: String, receipt: GitCommitBlock) {

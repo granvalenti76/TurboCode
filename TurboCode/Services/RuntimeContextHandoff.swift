@@ -154,6 +154,9 @@ nonisolated enum RuntimeContextHandoff {
             WORKSPACE LISTING: \(listing.path); \(listing.totalCount) entries\
             \(suffix): \(names)
             """
+        case .taskList:
+            guard let list = block.taskList else { return nil }
+            return "TASK LIST: " + list.summary
         case .pluginWidget:
             guard let widget = block.pluginWidget else { return nil }
             return "PLUGIN WIDGET: \(widget.title) (\(widget.pluginID)/\(widget.widgetID))"
