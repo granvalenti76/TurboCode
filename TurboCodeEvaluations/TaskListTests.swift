@@ -23,6 +23,18 @@ struct TaskListTests {
         #expect(second.completedCount == 1)
     }
 
+    @Test("A new set keeps the state of unchanged steps and the same widget")
+    func resetKeepsProgressWhenAddingWork() async throws {
+        let state = TaskListState()
+        let first = try await state.apply(Self.set("Fix", ["Find cause", "Fix it"])).get()
+        _ = try await state.apply(Self.update(1, "done")).get()
+        let grown = try await state.apply(Self.set("Fix", ["Find cause", "Update the parser", "Fix it"])).get()
+        #expect(grown.id == first.id)
+        #expect(grown.steps.map(\.state) == [.done, .pending, .pending])
+        let other = try await state.apply(Self.set("Trip", ["Book train"])).get()
+        #expect(other.id != first.id)
+    }
+
     @Test("Only one step is active; an abandoned active step goes back to pending")
     func startingAStepClearsTheOtherActiveOne() async throws {
         let state = TaskListState()
@@ -84,8 +96,39 @@ struct TaskListTests {
                 workspaceInstructions: nil
             ))
         }
-        #expect(prompt([.taskList]).contains("Update a step the moment it starts"))
+        #expect(prompt([.taskList]).contains("keep them current as you go"))
         #expect(!prompt([.readFile]).contains("Task list:"))
+    }
+
+    @Test("The task rule opens with the mandate right after Identity and survives a custom prompt")
+    func taskRuleIsEarlyAndMandatory() {
+        func sections(_ document: SystemPromptDocument) -> [(area: SystemPromptArea, text: String)] {
+            TurboCodeSystemPromptBuilder.sections(TurboCodeSystemPromptContext(
+                role: .standalone,
+                backend: .llamaServer,
+                workspaceRoot: "/tmp/project",
+                agentTuning: .default,
+                toolIDs: [.taskList],
+                toolNames: ["task_list"],
+                availableSkills: [],
+                workspaceInstructions: nil,
+                promptDocument: document
+            ))
+        }
+        let standard = sections(.turboCodeDefault)
+        let index = standard.firstIndex { $0.text.hasPrefix("Task list:") }
+        #expect(index != nil)
+        #expect(index.map { standard[$0].area } == .taskList)
+        #expect(index.map { standard[$0 - 1].area } == .identity)
+        #expect(index.map { standard[$0].text.contains("\nUsing task_list is mandatory for any operation") } == true)
+
+        var custom = SystemPromptDocument()
+        custom.setBlocks([SystemPromptBlock(title: "Mine", text: "Work my way.")], for: .workingMethod)
+        let overridden = sections(custom)
+        #expect(overridden.contains { $0.area == .taskList && $0.text.hasPrefix("Task list:") })
+        custom.setBlocks([SystemPromptBlock(title: "Me", text: "You are Pallando.")], for: .identity)
+        #expect(sections(custom).contains { $0.text.contains("Using task_list is mandatory") })
+        #expect(SystemPromptArea.taskList.isManaged)
     }
 
     // MARK: Timeline and persistence
@@ -135,14 +178,14 @@ struct TaskListTests {
 
     // MARK: Availability
 
-    @Test("Coding and Studio sessions get task_list; workers and on-device microtasks do not")
+    @Test("Coding and Studio sessions get task_list, on-device included; workers do not")
     func availabilityFollowsTheSessionKind() {
         let context = ToolAccessContext(hasWorkspace: true, hasSkills: true, hasDelegateModel: true, repositoryMapDetail: nil)
         for profile in [ModelRuntimeProfile.standalone, .orchestrator] {
             #expect(ModelToolCatalog.plan(profile: profile, tier: .standard, context: context).registeredIDs.contains(.taskList))
         }
         #expect(!ModelToolCatalog.plan(profile: .delegate, tier: .standard, context: context).registeredIDs.contains(.taskList))
-        #expect(!ModelToolCatalog.plan(profile: .microtask, tier: .onDevice, context: context).registeredIDs.contains(.taskList))
+        #expect(ModelToolCatalog.plan(profile: .microtask, tier: .onDevice, context: context).registeredIDs.contains(.taskList))
         #expect(ModelToolCatalog.coworkPlan(tier: .standard, context: context).registeredIDs.contains(.taskList))
         #expect(ModelToolCatalog.studioRequiredToolIDs.contains(.taskList))
     }

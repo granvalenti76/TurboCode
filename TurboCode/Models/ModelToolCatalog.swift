@@ -521,6 +521,16 @@ nonisolated enum ModelToolCatalog {
            !memberships.contains(where: { $0.0 == .webSearch }) {
             memberships.append((.webSearch, .webSearch))
         }
+        // task_list is part of the product, not a profile choice: the
+        // mandatory "Task list" prompt rule depends on it, so it joins every
+        // conversational session, custom profiles and dynamic routing
+        // included. This is the one exception to "explicit selections are
+        // authoritative". Delegated workers report to the coordinator, not
+        // to the user, so they never get it.
+        if profile != .delegate,
+           !memberships.contains(where: { $0.0 == .taskList }) {
+            memberships.append((.taskList, .always))
+        }
         let assignments = memberships.compactMap { id, requirement -> ModelToolAssignment? in
             if profile == .delegate, id == .connector { return nil }
             if profile == .delegate, id == .webSearch { return nil }

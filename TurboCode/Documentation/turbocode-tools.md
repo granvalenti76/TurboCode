@@ -259,17 +259,24 @@ workers.
 
 ### `task_list`
 
-Shows the steps of a multi-step request in a light frame above the model's
-reply and marks each one as it finishes: an empty dot for a step not started,
-a ring for the step in progress, a filled dot when it is done. The model calls
-`set` once with two to eight short steps, then `update` with a step number and
-`active` or `done`. Updates change the same frame in place; a new request gets
-a new list, and steps the model never finished stay empty. The frame is saved
-with the session.
+Shows the steps of the model's work in a light frame above its reply and marks
+each one as it goes: an empty dot for a step not started, a ring for the step
+in progress, a filled dot when it is done. Using it is mandatory for any
+operation: the system prompt says so right after the model's identity, in a
+"Task list" area that a custom prompt cannot remove. The model calls `set`
+with one to eight short steps, then `update` with a step number and `active`
+or `done`. Calling `set` again, for example to add work found along the way,
+keeps the state of steps with an unchanged title and updates the same frame.
+A new request gets a new list, and steps the model never finished stay empty.
+The frame is saved with the session.
 
-It changes nothing on the Mac or in the Studio VM, so it is available in
-Coding sessions (standalone and orchestrator profiles) and in every Studio
-session. Delegated workers and the on-device microtask profile do not get it.
+The `tasks` and `plan` skills, built into every Coding and Studio session, tell
+the model how to split and track the work and when to plan first.
+
+It changes nothing on the Mac or in the Studio VM, so it is part of every
+Coding and Studio session, custom profiles included, and cannot be removed in
+Profiles. Delegated workers do not get it: they report to the coordinator, not
+to you.
 
 ## Studio VM tools
 

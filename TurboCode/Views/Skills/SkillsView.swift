@@ -1550,10 +1550,12 @@ struct SkillsView: View {
             && bundledEditorSkills.contains { $0.name == skill.name }
     }
 
-    /// Core Studio tools cannot be removed; see `studioOptionalToolIDs`.
-    /// Coding tools never lock: a custom profile's selection is its boundary.
+    /// Core Studio tools cannot be removed (see `studioOptionalToolIDs`);
+    /// `task_list` is always on in Coding too (see `ModelToolCatalog.plan`).
     private func isLockedTool(_ id: ToolCapabilityID) -> Bool {
-        editsStudio && ModelToolCatalog.studioRequiredToolIDs.contains(id)
+        editsStudio
+            ? ModelToolCatalog.studioRequiredToolIDs.contains(id)
+            : id == .taskList
     }
 
     /// Bundled skills, or a user skill overriding one, cannot be removed.
@@ -1562,7 +1564,8 @@ struct SkillsView: View {
     }
 
     private func containsTool(_ id: ToolCapabilityID) -> Bool {
-        editsStudio
+        if isLockedTool(id) { return true }
+        return editsStudio
             ? viewModel.draft?.containsStudioTool(id) == true
             : viewModel.containsTool(id)
     }
@@ -1649,7 +1652,7 @@ struct SkillsView: View {
                 availability: compatible
                     ? (editsStudio
                         ? (isLockedTool(tool.id) ? "Always on in Studio sessions" : "Included in Studio sessions")
-                        : "Included for \(option.id.displayName)")
+                        : (isLockedTool(tool.id) ? "Always on in Coding sessions" : "Included for \(option.id.displayName)"))
                     : "Not supported by \(option.id.displayName)",
                 isAvailable: compatible,
                 column: .included,

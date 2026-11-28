@@ -1,6 +1,9 @@
 import Foundation
 import FoundationModels
 import Testing
+
+// Custom profiles list their tools explicitly, plus task_list, which is part
+// of the product and joins every conversational session (ModelToolCatalog.plan).
 @testable import TurboCode
 
 @MainActor
@@ -536,7 +539,7 @@ struct DynamicProfileTests {
 
         // Worker choice is runtime invocation state. It must not alter the
         // DeepSeek coordinator's leading tool definition or trigger cache miss.
-        #expect(llamaPlan.registeredIDs == [.delegateTask])
+        #expect(llamaPlan.registeredIDs == [.delegateTask, .taskList])
         #expect(pccPlan.registeredIDs == llamaPlan.registeredIDs)
     }
 
@@ -660,7 +663,7 @@ struct DynamicProfileTests {
             selectedIDs: [.writeOnDevice, .git, .swiftWorkspaceMap, .xcodeProject]
         )
 
-        #expect(plan.registeredIDs == [.writeOnDevice, .git])
+        #expect(plan.registeredIDs == [.writeOnDevice, .git, .taskList])
     }
 
     @Test("A one-tool dynamic profile creates exactly one runtime tool")
@@ -688,7 +691,7 @@ struct DynamicProfileTests {
             configuration: configuration
         )
 
-        #expect(tools.map(\.name) == ["write_ondevice"])
+        #expect(tools.map(\.name) == ["write_ondevice", "task_list"])
     }
 
     @Test("Persisted grep capability resolves to the Ripgrep replacement")
@@ -718,7 +721,7 @@ struct DynamicProfileTests {
         )
 
         #expect(profile.resolvedToolIDs == [.searchWorkspace])
-        #expect(tools.map(\.name) == ["ripgrep"])
+        #expect(tools.map(\.name) == ["ripgrep", "task_list"])
         #expect(ToolCapabilityID.searchWorkspace.rawValue == "grep")
         #expect(ToolCapabilityID.searchWorkspace.runtimeName == "ripgrep")
     }
@@ -794,7 +797,7 @@ struct DynamicProfileTests {
         let secondOverride = try llamaToolNames(profile: override)
 
         #expect(firstOverride == secondOverride)
-        #expect(firstOverride == ["list_workspace", "read_file", "git", "edit_file"])
+        #expect(firstOverride == ["list_workspace", "read_file", "git", "edit_file", "task_list"])
     }
 
     @Test("A remove-only profile exposes exactly the flat removal tool")
@@ -821,7 +824,7 @@ struct DynamicProfileTests {
             configuration: makeConfiguration(profile: profile)
         )
 
-        #expect(tools.map(\.name) == ["remove_file"])
+        #expect(tools.map(\.name) == ["remove_file", "task_list"])
     }
 
     @Test("A Swift package profile exposes exactly the unified manager tool")
@@ -848,7 +851,7 @@ struct DynamicProfileTests {
             configuration: makeConfiguration(profile: profile)
         )
 
-        #expect(tools.map(\.name) == ["swift_package_manager"])
+        #expect(tools.map(\.name) == ["swift_package_manager", "task_list"])
     }
 
     @Test("Legacy Swift package initializer profiles migrate to the unified manager")
@@ -905,7 +908,7 @@ struct DynamicProfileTests {
             configuration: makeConfiguration(profile: profile)
         )
 
-        #expect(tools.map(\.name) == ["file_system"])
+        #expect(tools.map(\.name) == ["file_system", "task_list"])
     }
 
     @Test("Built-in Llama exposes file operations without skill activation")

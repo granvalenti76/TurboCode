@@ -17,6 +17,8 @@ struct CoreSkillCatalogTests {
         let tasks = try #require(skills.last)
         #expect(tasks.prompt.contains("task_list"))
         #expect(tasks.prompt.contains("Done means done"))
+        #expect(tasks.prompt.contains("Do not hide work"))
+        #expect(tasks.prompt.contains("Reassess before the next step"))
     }
 
     @Test("Studio offers the core skills next to its own; Coding gets them through the session catalog")
@@ -41,13 +43,15 @@ struct CoreSkillCatalogTests {
         #expect(catalog.contains { $0.name == "tasks" })
     }
 
-    @Test("A custom Coding profile gets task_list only when it selects it")
-    func customProfileSelectionStaysAuthoritative() {
+    @Test("task_list is in every conversational session, custom profiles included; never for workers")
+    func taskListIsMandatory() {
         let context = ToolAccessContext(hasWorkspace: true, hasSkills: true, hasDelegateModel: true, repositoryMapDetail: nil)
-        let without = ModelToolCatalog.plan(profile: .standalone, tier: .standard, context: context, selectedIDs: [.readFile])
-        let with = ModelToolCatalog.plan(profile: .standalone, tier: .standard, context: context, selectedIDs: [.readFile, .taskList])
-        #expect(!without.registeredIDs.contains(.taskList))
-        #expect(with.registeredIDs.contains(.taskList))
+        for profile in [ModelRuntimeProfile.standalone, .orchestrator, .microtask] {
+            let custom = ModelToolCatalog.plan(profile: profile, tier: .standard, context: context, selectedIDs: [.readFile])
+            #expect(custom.registeredIDs.contains(.taskList), "\(profile)")
+        }
+        let worker = ModelToolCatalog.plan(profile: .delegate, tier: .standard, context: context, selectedIDs: [.readFile])
+        #expect(!worker.registeredIDs.contains(.taskList))
     }
 
     @Test("The prompt tells the model when to load tasks and plan, only when task_list is there")
@@ -65,14 +69,19 @@ struct CoreSkillCatalogTests {
             ))
         }
         let with = prompt(tools: [.loadSkill, .taskList])
-        #expect(with.contains("When a request needs two or more distinct steps, always show them with task_list before you start, to keep the user informed"))
-        #expect(with.contains("Load the tasks skill for how to split and update them, and the plan skill first"))
+        #expect(with.contains("Using task_list is mandatory for any operation"))
+        // One criterion only: no competing threshold next to the mandate.
+        #expect(!with.contains("more than one action"))
+        #expect(with.contains("not by how short the request sounds"))
+        // Purpose, not a catalogue of cases: the split rules live in the skill.
+        #expect(!with.contains("analysis or investigation"))
+        #expect(with.contains("Load the tasks skill for how to split and track the work, and the plan skill first"))
         // One rule only: the vague catalog line is gone.
         #expect(!with.contains("several steps"))
         #expect(!prompt(tools: [.loadSkill]).contains("Task list:"))
         // Without load_skill the threshold stays, the skill clause goes.
         let bare = prompt(tools: [.taskList])
-        #expect(bare.contains("two or more distinct steps"))
+        #expect(bare.contains("mandatory for any operation"))
         #expect(!bare.contains("tasks skill"))
     }
 }

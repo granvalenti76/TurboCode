@@ -8,7 +8,7 @@ struct TaskListArguments {
     var action: String
     @Guide(description: "For set: the goal in a few words, shown as the list title.")
     var title: String?
-    @Guide(description: "For set: 2 to 8 short steps in order, each a few words starting with a verb.")
+    @Guide(description: "For set: 1 to 8 short steps in order, each a few words starting with a verb.")
     var steps: [String]?
     @Guide(description: "For update: the step number, starting at 1.")
     var step: Int?
@@ -102,9 +102,21 @@ actor TaskListState {
                 return .failure("task_list set accepts at most \(TaskListTool.maximumSteps) steps; merge related ones.")
             }
             let title = (arguments.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // A second set in the same job usually adds newly found work to the
+            // list (the prompt asks for it). Steps whose title is unchanged keep
+            // their state and the list keeps its id, so the widget updates in
+            // place instead of emptying dots the user already saw fill.
+            let previous = current
+            let titles = steps.map { String($0.prefix(TaskListTool.maximumTitleLength)) }
+            let kept = previous.map { list in
+                Dictionary(list.steps.map { ($0.title, $0.state) }, uniquingKeysWith: { first, _ in first })
+            } ?? [:]
+            // A list sharing no step with the previous one is a new job.
+            let continues = titles.contains { kept[$0] != nil }
             let list = TaskListBlock(
+                id: continues ? previous?.id ?? UUID().uuidString : UUID().uuidString,
                 title: String((title.isEmpty ? "Steps" : title).prefix(TaskListTool.maximumTitleLength)),
-                steps: steps.map { TaskListBlock.Step(title: String($0.prefix(TaskListTool.maximumTitleLength))) }
+                steps: titles.map { TaskListBlock.Step(title: $0, state: kept[$0] ?? .pending) }
             )
             current = list
             return .success(list)
