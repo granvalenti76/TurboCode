@@ -84,7 +84,7 @@ struct TaskListTests {
                 workspaceInstructions: nil
             ))
         }
-        #expect(prompt([.taskList]).contains("update a step the moment it starts"))
+        #expect(prompt([.taskList]).contains("Update a step the moment it starts"))
         #expect(!prompt([.readFile]).contains("Task list:"))
     }
 

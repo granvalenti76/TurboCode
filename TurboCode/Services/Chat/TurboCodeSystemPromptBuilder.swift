@@ -186,18 +186,17 @@ nonisolated enum TurboCodeSystemPromptBuilder {
                 ? Set(context.availableSkills.map(\.name))
                 : []
             let skills = switch (names.contains("tasks"), names.contains("plan")) {
-            case (true, true): " Load the tasks skill for how to split them, and the plan skill first if the right approach is unclear."
-            case (true, false): " Load the tasks skill for how to split them."
+            case (true, true): " Load the tasks skill for how to split and update them, and the plan skill first if the right approach is unclear."
+            case (true, false): " Load the tasks skill for how to split and update them."
             case (false, true): " Load the plan skill first if the right approach is unclear."
             case (false, false): ""
             }
             sections.append((.session, """
                 Task list:
-                When a request needs two or more steps, show them with task_list \
-                before you start the work.\(skills) The user follows your progress \
-                on the list while you work: update a step the moment it starts and \
-                the moment it ends, not all at the end. Mark a step done only when \
-                it really is.
+                When a request needs two or more distinct steps, always show them \
+                with task_list before you start, to keep the user informed while \
+                you work.\(skills) Update a step the moment it starts and the moment \
+                it ends, not all at the end. Mark a step done only when it really is.
                 """))
         }
 

@@ -65,14 +65,14 @@ struct CoreSkillCatalogTests {
             ))
         }
         let with = prompt(tools: [.loadSkill, .taskList])
-        #expect(with.contains("When a request needs two or more steps, show them with task_list"))
-        #expect(with.contains("Load the tasks skill for how to split them, and the plan skill first"))
+        #expect(with.contains("When a request needs two or more distinct steps, always show them with task_list before you start, to keep the user informed"))
+        #expect(with.contains("Load the tasks skill for how to split and update them, and the plan skill first"))
         // One rule only: the vague catalog line is gone.
         #expect(!with.contains("several steps"))
         #expect(!prompt(tools: [.loadSkill]).contains("Task list:"))
         // Without load_skill the threshold stays, the skill clause goes.
         let bare = prompt(tools: [.taskList])
-        #expect(bare.contains("two or more steps"))
+        #expect(bare.contains("two or more distinct steps"))
         #expect(!bare.contains("tasks skill"))
     }
 }
