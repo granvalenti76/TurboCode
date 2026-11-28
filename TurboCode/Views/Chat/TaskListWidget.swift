@@ -7,13 +7,60 @@ import SwiftUI
 /// a finished dot fills with a short spring. Reduce Motion keeps only the
 /// state change. The block is updated in place by `ChatTimelineStore`, so the
 /// animations run on value changes of the same view, never on reinsertion.
+///
+/// When several steps change at once, in one update or in updates a few
+/// milliseconds apart (a model that reports two steps together), the dots
+/// change one after another, at least `stagger` apart, so the eye can follow
+/// them. Only the drawing is paced; the stored list is not.
 struct TaskListWidget: View {
     let list: TaskListBlock
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    /// What the view currently draws; catches up with `list` step by step.
+    @State private var shown: TaskListBlock?
+    @State private var pacing: Task<Void, Never>?
+    @State private var lastChange: ContinuousClock.Instant?
+
+    private static let stagger: Duration = .milliseconds(250)
 
     var body: some View {
+        content(shown ?? list)
+            .onChange(of: list) { old, new in pace(from: shown ?? old, to: new) }
+            .onDisappear { pacing?.cancel() }
+    }
+
+    /// Applies changed steps one at a time, each at least `stagger` after
+    /// the previous change. An update arriving mid-way cancels the pacing and
+    /// restarts from what is drawn, so nothing is skipped. A new list
+    /// (different id or step count) and Reduce Motion are shown at once.
+    private func pace(from current: TaskListBlock, to target: TaskListBlock) {
+        pacing?.cancel()
+        guard !reduceMotion, current.id == target.id,
+              current.steps.count == target.steps.count else {
+            shown = target
+            lastChange = .now
+            return
+        }
+        let changed = target.steps.indices.filter { current.steps[$0] != target.steps[$0] }
+        pacing = Task { @MainActor in
+            var drawn = current
+            drawn.title = target.title
+            for index in changed {
+                if let lastChange {
+                    let wait = Self.stagger - (ContinuousClock.now - lastChange)
+                    if wait > .zero { try? await Task.sleep(for: wait) }
+                }
+                guard !Task.isCancelled else { return }
+                drawn.steps[index] = target.steps[index]
+                shown = drawn
+                lastChange = .now
+            }
+            shown = target
+        }
+    }
+
+    private func content(_ list: TaskListBlock) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(list.title)

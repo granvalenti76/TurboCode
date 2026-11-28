@@ -108,8 +108,10 @@ final class ProfileSelectionCoordinator {
     }
 
     /// The skill catalog of the active conversation. A Studio session takes
-    /// the profile's Studio selection (user and bundled Studio skills); a
-    /// Coding session keeps `codingSkills`. Connector skills are added last
+    /// the profile's Studio selection (user and bundled Studio skills, which
+    /// include the core `plan` and `tasks`); a Coding session keeps
+    /// `codingSkills` plus the core skills, except on Codex, which has no
+    /// `task_list` for them to drive. Connector skills are added last
     /// because they follow the connector, not the profile. One function
     /// feeds both the session and the composer so the two cannot drift apart.
     private func sessionSkillCatalog(
@@ -123,7 +125,7 @@ final class ProfileSelectionCoordinator {
                 bundled: StudioSkillCatalog.skills(for: domain),
                 profile: modelRuntime.activeDynamicProfile
             )
-            : codingSkills
+            : (modelRuntime.activeBackend == .codex ? codingSkills : CoreSkillCatalog.adding(to: codingSkills))
         return MCPConnectorCatalog.catalog(
             adding: MCPConnectorCatalog.skills(for: connectors, domain: domain),
             to: base

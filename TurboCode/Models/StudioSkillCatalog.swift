@@ -28,15 +28,22 @@ nonisolated enum StudioSkillCatalog {
         presentationsSkillName
     ]
 
-    /// The bundled skills for `domain`. A missing or malformed resource only
-    /// removes that skill; the session itself is unaffected.
+    /// The bundled skills for `domain`, followed by the core skills shared
+    /// with Coding (`CoreSkillCatalog`), so Studio locks and lists them like
+    /// its own. A missing or malformed resource only removes that skill; the
+    /// session itself is unaffected.
     @MainActor
     static func skills(
         for domain: SessionDomain,
         bundle: Bundle = .main
     ) -> [TurboCodeSkillDefinition] {
         guard domain == .cowork else { return [] }
-        return resourceNames.compactMap { name in
+        return studioOnlySkills(bundle: bundle) + CoreSkillCatalog.skills(bundle: bundle)
+    }
+
+    @MainActor
+    private static func studioOnlySkills(bundle: Bundle) -> [TurboCodeSkillDefinition] {
+        resourceNames.compactMap { name in
             if bundle == .main, let cached = cache[name] { return cached }
             guard let url = bundle.url(forResource: name, withExtension: "md")
                     ?? bundle.url(

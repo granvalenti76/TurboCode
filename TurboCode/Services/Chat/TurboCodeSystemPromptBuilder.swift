@@ -174,6 +174,33 @@ nonisolated enum TurboCodeSystemPromptBuilder {
                 """))
         }
 
+        // The one rule for task lists: a concrete threshold (two steps) and
+        // the pacing. Governance, not a check the tool enforces: capable
+        // models follow it once they know the user watches the list live,
+        // while a hard check would block them when one action honestly
+        // closes two steps. It holds even when no skill is loaded; the skill
+        // clause names the core skills (CoreSkillCatalog) only when offered.
+        // Names are literal because this file also builds in turbocode-acp.
+        if tools.contains(.taskList) {
+            let names = tools.contains(.loadSkill)
+                ? Set(context.availableSkills.map(\.name))
+                : []
+            let skills = switch (names.contains("tasks"), names.contains("plan")) {
+            case (true, true): " Load the tasks skill for how to split them, and the plan skill first if the right approach is unclear."
+            case (true, false): " Load the tasks skill for how to split them."
+            case (false, true): " Load the plan skill first if the right approach is unclear."
+            case (false, false): ""
+            }
+            sections.append((.session, """
+                Task list:
+                When a request needs two or more steps, show them with task_list \
+                before you start the work.\(skills) The user follows your progress \
+                on the list while you work: update a step the moment it starts and \
+                the moment it ends, not all at the end. Mark a step done only when \
+                it really is.
+                """))
+        }
+
         if let cowork = context.cowork {
             sections.append((.session, coworkSection(cowork, tools: tools)))
         }

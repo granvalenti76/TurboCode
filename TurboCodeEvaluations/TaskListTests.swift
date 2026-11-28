@@ -56,6 +56,38 @@ struct TaskListTests {
         #expect(list.summary == "Task list \"Trip\" (1 of 3 done):\n[x] 1. Book train\n[>] 2. Pack\n[ ] 3. Leave")
     }
 
+    @Test("The tool reply points at the current or next step without enforcing it")
+    func replyRemindsWhereTheWorkStands() async throws {
+        let state = TaskListState()
+        let created = try await state.apply(Self.set("Plan", ["A", "B"])).get()
+        #expect(TaskListTool.reply(for: created).hasSuffix("Next: 1. A. Mark it active when you start."))
+        // Marking a pending step done is accepted: a reminder, not a gate.
+        let skipped = try await state.apply(Self.update(2, "done")).get()
+        #expect(skipped.steps.map(\.state) == [.pending, .done])
+        let active = try await state.apply(Self.update(1, "active")).get()
+        #expect(TaskListTool.reply(for: active).hasSuffix("Now: 1. A. Mark it done when it ends."))
+        let finished = try await state.apply(Self.update(1, "done")).get()
+        #expect(TaskListTool.reply(for: finished).hasSuffix("All steps are done."))
+    }
+
+    @Test("The prompt asks to pace the list only when task_list is registered")
+    func promptGovernsPacing() {
+        func prompt(_ tools: [ToolCapabilityID]) -> String {
+            TurboCodeSystemPromptBuilder.build(TurboCodeSystemPromptContext(
+                role: .standalone,
+                backend: .llamaServer,
+                workspaceRoot: "/tmp/project",
+                agentTuning: .default,
+                toolIDs: tools,
+                toolNames: tools.map(\.runtimeName),
+                availableSkills: [],
+                workspaceInstructions: nil
+            ))
+        }
+        #expect(prompt([.taskList]).contains("update a step the moment it starts"))
+        #expect(!prompt([.readFile]).contains("Task list:"))
+    }
+
     // MARK: Timeline and persistence
 
     @Test("Updates replace the drawn list in place instead of adding a widget")

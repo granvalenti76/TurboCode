@@ -43,10 +43,9 @@ struct TaskListTool: Tool {
 
     var description: String {
         """
-        Show the user the steps of a multi-step task and mark progress. Call \
-        set once with the steps, then update each step to active when you \
-        start it and done right after it is finished. Never mark a step done \
-        before it is.
+        Show the user the steps of a multi-step task; they watch it live. Call \
+        set before the work starts, then update a step when it starts \
+        (active) and when it ends (done), as it happens.
         """
     }
 
@@ -57,10 +56,26 @@ struct TaskListTool: Tool {
         case .failure(let failure):
             return .plain(failure.message)
         case .success(let list):
-            return await .recording(.taskList(list), text: Self.summary(of: list), in: receiptRegistry)
+            return await .recording(.taskList(list), text: Self.reply(for: list), in: receiptRegistry)
         }
     }
+
     static func summary(of list: TaskListBlock) -> String { list.summary }
+
+    /// The list plus a pointer to where the work stands. A reminder, never a
+    /// rule: the tool accepts any update, so a model that honestly closes two
+    /// steps at once is not blocked (see the governance line in the prompt).
+    static func reply(for list: TaskListBlock) -> String {
+        let next: String
+        if let index = list.steps.firstIndex(where: { $0.state == .active }) {
+            next = "Now: \(index + 1). \(list.steps[index].title). Mark it done when it ends."
+        } else if let index = list.steps.firstIndex(where: { $0.state == .pending }) {
+            next = "Next: \(index + 1). \(list.steps[index].title). Mark it active when you start."
+        } else {
+            next = "All steps are done."
+        }
+        return list.summary + "\n" + next
+    }
 }
 
 /// The list a session is working on. One instance per tool registration, so
