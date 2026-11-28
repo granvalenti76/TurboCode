@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-/// Runs the unchanged shell argv in an invocation-owned process group. The
+/// Runs the unchanged shell argv in an invocation-owned session and group. The
 /// leader stays waitable until cleanup finishes, so its PID cannot be reused
 /// while we signal the group. No process discovered by name is ever signalled.
 nonisolated enum BashProcessRunner {
@@ -32,13 +32,18 @@ nonisolated enum BashProcessRunner {
             posix_spawnattr_destroy(&attributes)
             posix_spawn_file_actions_destroy(&actions)
         }
-        // An independent group is set atomically at spawn; setpgid after run()
-        // would race short-lived shells and their background children.
+        // A new session is set atomically at spawn; setsid after run() would
+        // race short-lived shells and their background children. The session
+        // leader's group id equals its pid, so `kill(-pid, ...)` still reaches
+        // the whole command. A session also detaches the command from any
+        // terminal the host inherited (e.g. when launched from a shell), so
+        // zsh never opens a real /dev/ttysNNN that the sandbox would report.
+        // Stdin is /dev/null for the same reason: commands are non-interactive,
+        // and an inherited terminal would look like access outside the workspace.
         let setup = [
-            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)),
-            posix_spawnattr_setpgroup(&attributes, 0),
+            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT)),
             posix_spawn_file_actions_addchdir(&actions, directory),
-            posix_spawn_file_actions_addinherit_np(&actions, STDIN_FILENO),
+            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0),
             posix_spawn_file_actions_adddup2(&actions, stdout, STDOUT_FILENO),
             posix_spawn_file_actions_adddup2(&actions, stderr, STDERR_FILENO)
         ]

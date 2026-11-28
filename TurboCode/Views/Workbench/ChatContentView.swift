@@ -208,7 +208,7 @@ struct ChatContentView: View {
             if let command = approval.command {
                 VStack(alignment: .leading, spacing: 6) {
                     if approval.isCompleteCommandRerun {
-                        Text("Access denied: \(approval.path)")
+                        Text("Outside the workspace: \(approval.path)")
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)

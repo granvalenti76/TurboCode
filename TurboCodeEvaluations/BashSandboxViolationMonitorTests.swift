@@ -39,6 +39,27 @@ struct BashSandboxViolationMonitorTests {
         ])
     }
 
+    @Test("Parser ignores the device nodes every command opens")
+    func parserDropsBenignDeviceDenials() throws {
+        let tag = "TEST_BASH_TAG"
+        var stream = Data()
+        for path in ["/dev/dtracehelper", "/dev/tty", "/dev/fd/3", "/private/tmp/real"] {
+            stream += try logRecord(
+                senderImagePath: BashSandboxLogParser.sandboxSenderImagePath,
+                processImagePath: "/kernel",
+                message: "Sandbox: zsh(42) deny(1) file-write-data \(path)\n\(tag)"
+            ) + Data([0x0A])
+        }
+
+        var parser = BashSandboxLogParser()
+        parser.append(stream, tag: tag)
+        parser.finish(tag: tag)
+
+        #expect(parser.violations == [
+            BashSandboxViolation(operation: "file-write-data", path: "/private/tmp/real")
+        ])
+    }
+
     @Test("Bash requests one approval even when the shell exits successfully")
     func bashUsesObservedViolationInsteadOfExitCodeOrStderr() async throws {
         let root = FileManager.default.temporaryDirectory
@@ -82,7 +103,7 @@ struct BashSandboxViolationMonitorTests {
         #expect(await approvals.count == 1)
         #expect(await approvals.last?.command == command)
         #expect(await approvals.last?.path == externalFile.path)
-        #expect(await approvals.last?.summary.contains("rerun this complete command") == true)
+        #expect(await approvals.last?.summary.hasPrefix("Allow Bash to write outside the workspace?") == true)
         #expect(await monitor.beginCount == 2)
         #expect(await monitor.endCount == 2)
         #expect(try String(contentsOf: externalFile, encoding: .utf8) == "approved")

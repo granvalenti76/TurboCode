@@ -19,7 +19,13 @@ nonisolated public struct ApprovalRequest: Sendable {
                 ? components[2].replacingOccurrences(of: "_", with: " ")
                 : "tool"
             if command != nil {
-                return "Allow \(tool) to rerun this complete command with external filesystem access?"
+                // Bash learns what it touched only from sandbox denials, so the
+                // host-built summary carries the access kind in its first line.
+                if let title = summary.split(separator: "\n").first,
+                   title.hasPrefix("Allow ") {
+                    return String(title)
+                }
+                return "Allow \(tool) to access files outside the workspace?"
             }
             let action = components.count > 3 ? String(components[3]) : "access"
             return "Allow \(tool) to \(action) outside the active workspace?"

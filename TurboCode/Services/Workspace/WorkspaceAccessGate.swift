@@ -68,15 +68,19 @@ actor WorkspaceAccessGate {
         tool: String,
         workspaceRoot: String,
         targetDescription: String,
+        access: String = "access",
         command: String? = nil,
         requestApproval: @Sendable (PendingToolApproval) async -> String = {
             await ToolApprovalRegistry.shared.request($0)
         }
     ) async -> Bool {
         let workspace = Self.canonical(URL(fileURLWithPath: workspaceRoot)).path
+        // The first line is the card title (ApprovalRequest.displaySummary).
+        // Paths are listed as "outside the workspace", not as errors: the
+        // sandbox stopped them on purpose and the user is being asked.
         let summary = command == nil
             ? "Allow \(tool) to access paths outside the active workspace?\nWorkspace: \(workspace)\nTarget: \(targetDescription)"
-            : "Allow \(tool) to rerun this complete command with external filesystem access?\nWorkspace: \(workspace)\nAccess denied: \(targetDescription)"
+            : "Allow \(tool) to \(access) outside the workspace?\nWorkspace: \(workspace)\nOutside the workspace: \(targetDescription)"
         let request = PendingToolApproval(
             id: UUID().uuidString,
             operation: "workspace.external.\(tool)",

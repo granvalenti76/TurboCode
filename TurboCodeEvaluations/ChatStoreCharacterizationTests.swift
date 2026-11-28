@@ -26,11 +26,19 @@ struct ChatStoreCharacterizationTests {
             id: "bash-external",
             operation: "workspace.external.Bash",
             path: "/private/tmp/external.txt",
+            summary: "Allow Bash to read outside the workspace?\nWorkspace: /tmp/w\nOutside the workspace: /private/tmp/external.txt",
+            command: "cat /private/tmp/external.txt"
+        )
+        let legacy = ApprovalRequest(
+            id: "bash-legacy",
+            operation: "workspace.external.Bash",
+            path: "/private/tmp/external.txt",
             summary: "External Bash access",
             command: "cat /private/tmp/external.txt"
         )
 
-        #expect(request.displaySummary == "Allow Bash to rerun this complete command with external filesystem access?")
+        #expect(request.displaySummary == "Allow Bash to read outside the workspace?")
+        #expect(legacy.displaySummary == "Allow Bash to access files outside the workspace?")
         #expect(request.isCompleteCommandRerun)
         #expect(request.externalTargetDetails == nil)
     }
