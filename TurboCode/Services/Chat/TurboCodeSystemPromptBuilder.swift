@@ -309,8 +309,8 @@ nonisolated enum TurboCodeSystemPromptBuilder {
     }
 
     private static let taskListMandate =
-       "Using task_list is mandatory for any operation: it keeps the user informed of your work."
-           
+        "Using task_list is mandatory for any operation: it keeps the user informed of your work."
+
     /// Keeps a user-authored prompt from loosening the managed contract that
     /// follows it; small models otherwise obey whichever line sounds closest.
     private static let precedenceSection = """
