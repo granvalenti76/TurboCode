@@ -265,6 +265,7 @@ struct ToolArgumentParsingDiagnosticsTests {
         #expect(run.failedToolArguments == raw)
         #expect(run.failedToolArgumentsCharacters == raw.count)
         #expect(run.failureDetail == "Unexpected character at offset 61")
+        #expect(run.failedToolArgumentsKind == .invalidJSON)
     }
 
     @Test("The tool name comes from the error, not from a fixed table")
@@ -350,6 +351,54 @@ struct ToolArgumentParsingDiagnosticsTests {
             suspectedTool: nil,
             tools: []
         )
+    }
+}
+
+@Suite("Tool argument diagnosis")
+struct ToolArgumentDiagnosisTests {
+    @Test("A missing discriminator is named from the framework detail")
+    func missingFieldIsNamed() {
+        // Recorded on 2026-11-29 from a local llama session: valid JSON for a
+        // `set` call that omitted the required `action`.
+        let raw = #"{"steps": ["Inspect workspace", "Build and verify"], "title": "iedit: SwiftPM app"}"#
+        let detail = "GeneratedContent does not contain a property 'action'.\nContent: " + raw
+
+        let diagnosis = ToolArgumentDiagnosis(rawArguments: raw, frameworkDetail: detail)
+
+        #expect(diagnosis == .missingField("action"))
+        #expect(diagnosis.modelGuidance(toolName: "task_list").contains("`action`"))
+    }
+
+    @Test("Text that is not JSON is a syntax failure", arguments: [
+        ##"{"operation":"write","path":"AGENTS.md","content":"# Rules "unescaped" }"##,
+        ##"{"operation":"write","path":"AGENTS.md","content":"# Rules"##,
+        "",
+        #"{"action":"set"} trailing words"#
+    ])
+    func nonJSONIsInvalidJSON(raw: String) {
+        let diagnosis = ToolArgumentDiagnosis(rawArguments: raw, frameworkDetail: "")
+        #expect(diagnosis == .invalidJSON)
+    }
+
+    @Test("JSON that is not an object is reported as such", arguments: [
+        #"["a", "b"]"#,
+        #""set""#
+    ])
+    func nonObjectIsReported(raw: String) {
+        let diagnosis = ToolArgumentDiagnosis(rawArguments: raw, frameworkDetail: "")
+        #expect(diagnosis == .notAnObject)
+    }
+
+    @Test("Other schema rejections keep only the first line of the detail")
+    func otherSchemaRejectionsKeepFirstLine() {
+        let raw = #"{"action":"update","step":"1"}"#
+        let detail = "Expected an integer for 'step'.\nContent: " + raw
+
+        let diagnosis = ToolArgumentDiagnosis(rawArguments: raw, frameworkDetail: detail)
+
+        #expect(diagnosis == .schemaMismatch("Expected an integer for 'step'."))
+        #expect(diagnosis.kind == .schemaMismatch)
+        #expect(!diagnosis.modelGuidance(toolName: "task_list").contains("Content:"))
     }
 }
 

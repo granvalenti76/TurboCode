@@ -87,6 +87,9 @@ nonisolated struct AgentRunMetric: Codable, Sendable {
     var failedToolArgumentsCharacters: Int?
     /// The framework's debug description of the parsing failure, clipped.
     var failureDetail: String?
+    /// Class of the argument failure, so runs group by cause without
+    /// re-reading the raw arguments.
+    var failedToolArgumentsKind: ToolArgumentDiagnosis.Kind?
 }
 
 /// The arguments of one tool call that FoundationModels could not decode.
@@ -136,6 +139,97 @@ nonisolated struct ToolArgumentParsingFailure: Equatable, Sendable {
         let tail = limit / 4
         let head = limit - tail
         return String(text.prefix(head)) + marker + String(text.suffix(tail))
+    }
+
+    var diagnosis: ToolArgumentDiagnosis {
+        ToolArgumentDiagnosis(rawArguments: rawArguments, frameworkDetail: detail)
+    }
+}
+
+/// What was wrong with tool arguments the framework could not decode.
+///
+/// The check is generic, so no tool needs its own table: the raw text either
+/// is not JSON (the model broke the syntax, typically escaping inside a long
+/// string or a call cut off before its end), is JSON but not an object, or is
+/// an object the framework rejected against the tool's schema. In the last
+/// case the framework's own detail already names the problem, so it is reused
+/// instead of re-validating against the `GenerationSchema`.
+nonisolated enum ToolArgumentDiagnosis: Equatable, Sendable {
+    case invalidJSON
+    case notAnObject
+    case missingField(String)
+    case schemaMismatch(String)
+
+    /// Stable label for diagnostics lines; the associated text stays out so
+    /// failures group by class.
+    enum Kind: String, Codable, Sendable {
+        case invalidJSON
+        case notAnObject
+        case missingField
+        case schemaMismatch
+    }
+
+    init(rawArguments: String, frameworkDetail: String) {
+        let data = Data(rawArguments.utf8)
+        guard let parsed = try? JSONSerialization.jsonObject(
+            with: data,
+            options: [.fragmentsAllowed]
+        ) else {
+            self = .invalidJSON
+            return
+        }
+        guard parsed is [String: Any] else {
+            self = .notAnObject
+            return
+        }
+        // The framework appends the whole content after the first line;
+        // only the first line describes the failure.
+        let reason = frameworkDetail
+            .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
+            .first
+            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        // Wording observed on macOS 27 ("GeneratedContent does not contain a
+        // property 'action'."). If Apple rewords it the case degrades to
+        // `schemaMismatch` with the same text, which is still accurate.
+        if let match = reason.firstMatch(
+            of: /does not contain a property '([^']+)'/
+        ) {
+            self = .missingField(String(match.1))
+        } else {
+            self = .schemaMismatch(reason)
+        }
+    }
+
+    var kind: Kind {
+        switch self {
+        case .invalidJSON: .invalidJSON
+        case .notAnObject: .notAnObject
+        case .missingField: .missingField
+        case .schemaMismatch: .schemaMismatch
+        }
+    }
+
+    /// One short corrective sentence for the model that wrote the call. It
+    /// states what was wrong and asks for the same call again; it never
+    /// guesses the intended values, so the model stays the one deciding.
+    func modelGuidance(toolName: String) -> String {
+        switch self {
+        case .invalidJSON:
+            "The arguments of `\(toolName)` were not valid JSON, often because "
+                + "of an unescaped quote or newline inside a long string or a "
+                + "call cut off before its end. Call `\(toolName)` again with "
+                + "valid JSON."
+        case .notAnObject:
+            "The arguments of `\(toolName)` must be one JSON object with the "
+                + "tool's fields. Call `\(toolName)` again with an object."
+        case .missingField(let field):
+            "The arguments of `\(toolName)` were missing the required field "
+                + "`\(field)`. Call `\(toolName)` again and include it."
+        case .schemaMismatch(let reason):
+            "The arguments of `\(toolName)` did not match its schema"
+                + (reason.isEmpty ? "" : ": \(reason)")
+                + ". Call `\(toolName)` again with arguments that match it."
+        }
     }
 }
 
@@ -605,6 +699,7 @@ actor AgentDiagnosticsRecorder {
                 parsing.detail,
                 limit: ToolArgumentParsingFailure.maximumDetailCharacters
             )
+            run.failedToolArgumentsKind = parsing.diagnosis.kind
         } else if let error {
             let detail = error.localizedDescription
             run.failureCategory = Self.classifyFailure(detail)
