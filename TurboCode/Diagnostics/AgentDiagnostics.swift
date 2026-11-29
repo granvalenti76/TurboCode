@@ -77,6 +77,66 @@ nonisolated struct AgentRunMetric: Codable, Sendable {
     /// counts the same cached prefix again on every turn.
     var contextTokenCount: Int?
     var contextSize: Int?
+    /// Set only when the run ended because FoundationModels could not decode
+    /// a tool call's arguments. The clipped raw text is the model's own output
+    /// and the only evidence of whether the JSON was malformed, truncated, or
+    /// shaped differently from the schema. Optional so older lines decode.
+    var failedToolArguments: String?
+    /// Length of the complete raw arguments, so a clipped value still shows
+    /// whether the model was writing a very long call (for example a file).
+    var failedToolArgumentsCharacters: Int?
+    /// The framework's debug description of the parsing failure, clipped.
+    var failureDetail: String?
+}
+
+/// The arguments of one tool call that FoundationModels could not decode.
+///
+/// The framework parses the argument JSON a model generates before the tool
+/// runs, so the tool never sees it and cannot return a recoverable message:
+/// the turn ends with a `ToolCallError` whose underlying error is a
+/// `GeneratedContent.ParsingError`. Since macOS 27 that error keeps the raw
+/// text the model generated, so no copy of the streamed fragments is needed.
+nonisolated struct ToolArgumentParsingFailure: Equatable, Sendable {
+    /// Diagnostics are local, but a failed call can carry a whole file in
+    /// `content`; the cap keeps one JSONL line readable.
+    static let maximumRecordedCharacters = 2_000
+    static let maximumDetailCharacters = 500
+
+    let toolName: String
+    let rawArguments: String
+    let detail: String
+
+    init(toolName: String, rawArguments: String, detail: String) {
+        self.toolName = toolName
+        self.rawArguments = rawArguments
+        self.detail = detail
+    }
+
+    /// Matches by type, not by message text, so any tool is covered without a
+    /// per-tool table and a tool's own error is never mistaken for a parse
+    /// failure. Returns nil for every other error.
+    init?(_ error: any Error) {
+        guard let toolError = error as? LanguageModelSession.ToolCallError,
+              let parsing = toolError.underlyingError
+                as? GeneratedContent.ParsingError else {
+            return nil
+        }
+        self.init(
+            toolName: toolError.tool.name,
+            rawArguments: parsing.rawContent,
+            detail: parsing.debugDescription
+        )
+    }
+
+    /// Keeps both ends of a long value: broken escaping usually shows near
+    /// the start, while a truncated call is visible only at the end.
+    static func clipped(_ text: String, limit: Int) -> String {
+        guard text.count > limit else { return text }
+        let marker = "\n…[clipped \(text.count - limit) characters]…\n"
+        let tail = limit / 4
+        let head = limit - tail
+        return String(text.prefix(head)) + marker + String(text.suffix(tail))
+    }
 }
 
 /// Boundaries measured by the 0.3.4 harness foundation. These metrics stay
@@ -517,17 +577,45 @@ actor AgentDiagnosticsRecorder {
         run.outcome = outcome == .success && run.tools.contains(where: { $0.outcome == .failed })
             ? .successWithToolFailures
             : outcome
-        if let error {
+        Self.recordFailure(error: error, failure: failure, in: &run)
+        append(run)
+    }
+
+    /// Fills the failure fields of a finished run. Pure so the type-based
+    /// classification can be tested without persisting a diagnostics line.
+    nonisolated static func recordFailure(
+        error: Error?,
+        failure: TurnFailure?,
+        in run: inout AgentRunMetric
+    ) {
+        if let error, let parsing = ToolArgumentParsingFailure(error) {
+            // `ToolCallError.localizedDescription` interpolates the complete
+            // tool value, so it is neither a stable fingerprint nor a safe
+            // place to look for the tool name; the error's fields are both.
+            let summary = "The \(parsing.toolName) tool failed: argument parsing"
+            run.failureCategory = .argumentParsing
+            run.failureFingerprint = Self.fingerprint(summary)
+            run.suspectedTool = parsing.toolName
+            run.failedToolArguments = ToolArgumentParsingFailure.clipped(
+                parsing.rawArguments,
+                limit: ToolArgumentParsingFailure.maximumRecordedCharacters
+            )
+            run.failedToolArgumentsCharacters = parsing.rawArguments.count
+            run.failureDetail = ToolArgumentParsingFailure.clipped(
+                parsing.detail,
+                limit: ToolArgumentParsingFailure.maximumDetailCharacters
+            )
+        } else if let error {
             let detail = error.localizedDescription
             run.failureCategory = Self.classifyFailure(detail)
             run.failureFingerprint = Self.fingerprint(detail)
-            run.suspectedTool = Self.suspectedTool(in: detail)
+            run.suspectedTool = (error as? LanguageModelSession.ToolCallError)?
+                .tool.name ?? Self.suspectedTool(in: detail)
         } else if let failure {
             run.failureCategory = Self.classifyFailure(failure.message)
             run.failureFingerprint = Self.fingerprint(failure.message)
             run.suspectedTool = Self.suspectedTool(in: failure.message)
         }
-        append(run)
     }
 
     nonisolated static func finalizeOpenTools(
@@ -783,6 +871,9 @@ actor AgentDiagnosticsRecorder {
 
     nonisolated static func classifyFailure(_ detail: String) -> AgentFailureCategory {
         let lower = detail.lowercased()
+        // Text fallback for paths that keep only a message, such as delegated
+        // workers and `TurnFailure`. A live `ToolCallError` is matched by type
+        // in `recordFailure` before this runs.
         if lower.contains("failed to parse generated content")
             || lower.contains("parsingerror") {
             return .argumentParsing

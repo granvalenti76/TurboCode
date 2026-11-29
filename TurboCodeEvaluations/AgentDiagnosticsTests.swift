@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import Testing
 @testable import TurboCode
 
@@ -244,4 +245,123 @@ struct AgentDiagnosticsTests {
             ]
         )
     }
+}
+
+@Suite("Tool argument parsing diagnostics")
+struct ToolArgumentParsingDiagnosticsTests {
+    @Test("A framework parsing failure records the tool and its raw arguments")
+    func parsingFailureRecordsToolAndRawArguments() {
+        let raw = ##"{"operation":"write","path":"AGENTS.md","content":"# Rules "unescaped" }"##
+        var run = emptyRun()
+
+        AgentDiagnosticsRecorder.recordFailure(
+            error: parsingError(tool: "file_system", raw: raw),
+            failure: nil,
+            in: &run
+        )
+
+        #expect(run.failureCategory == .argumentParsing)
+        #expect(run.suspectedTool == "file_system")
+        #expect(run.failedToolArguments == raw)
+        #expect(run.failedToolArgumentsCharacters == raw.count)
+        #expect(run.failureDetail == "Unexpected character at offset 61")
+    }
+
+    @Test("The tool name comes from the error, not from a fixed table")
+    func toolNameComesFromTheError() {
+        var run = emptyRun()
+
+        AgentDiagnosticsRecorder.recordFailure(
+            error: parsingError(tool: "task_list", raw: #"{"action":"update","step":"1"}"#),
+            failure: nil,
+            in: &run
+        )
+
+        #expect(run.suspectedTool == "task_list")
+        #expect(run.failureCategory == .argumentParsing)
+    }
+
+    @Test("Long raw arguments keep both ends and the full length")
+    func longRawArgumentsKeepBothEnds() {
+        let raw = "{\"content\":\"" + String(repeating: "a", count: 5_000) + "TRUNCATED-END"
+        var run = emptyRun()
+
+        AgentDiagnosticsRecorder.recordFailure(
+            error: parsingError(tool: "file_system", raw: raw),
+            failure: nil,
+            in: &run
+        )
+
+        let recorded = run.failedToolArguments ?? ""
+        #expect(recorded.hasPrefix("{\"content\":\""))
+        #expect(recorded.hasSuffix("TRUNCATED-END"))
+        #expect(recorded.contains("clipped"))
+        #expect(recorded.count < raw.count)
+        #expect(run.failedToolArgumentsCharacters == raw.count)
+    }
+
+    @Test("A tool's own error is not classified as argument parsing")
+    func toolOwnErrorIsNotArgumentParsing() {
+        struct OwnFailure: LocalizedError {
+            var errorDescription: String? { "Step 9 does not exist." }
+        }
+        var run = emptyRun()
+
+        AgentDiagnosticsRecorder.recordFailure(
+            error: LanguageModelSession.ToolCallError(
+                tool: StubTool(name: "task_list"),
+                underlyingError: OwnFailure()
+            ),
+            failure: nil,
+            in: &run
+        )
+
+        #expect(run.failureCategory != .argumentParsing)
+        #expect(run.suspectedTool == "task_list")
+        #expect(run.failedToolArguments == nil)
+    }
+
+    private func parsingError(tool: String, raw: String) -> any Error {
+        LanguageModelSession.ToolCallError(
+            tool: StubTool(name: tool),
+            underlyingError: GeneratedContent.ParsingError(
+                rawContent: raw,
+                debugDescription: "Unexpected character at offset 61"
+            )
+        )
+    }
+
+    private func emptyRun() -> AgentRunMetric {
+        AgentRunMetric(
+            id: "run",
+            startedAt: Date(timeIntervalSince1970: 100),
+            backend: "Llama-server",
+            mode: "Standalone",
+            profileVersion: "test",
+            workspaceKind: "none",
+            promptCharacters: 1,
+            source: "test",
+            firstTokenMilliseconds: nil,
+            totalMilliseconds: nil,
+            generatedCharacters: 0,
+            outcome: .failed,
+            failureCategory: nil,
+            failureFingerprint: nil,
+            suspectedTool: nil,
+            tools: []
+        )
+    }
+}
+
+@Generable
+private struct StubToolArguments {
+    var value: String
+}
+
+/// Stands in for any TurboCode tool: diagnostics read only the tool's name.
+private struct StubTool: Tool {
+    let name: String
+    let description = "Stub tool for diagnostics tests."
+
+    func call(arguments: StubToolArguments) async throws -> String { "" }
 }
