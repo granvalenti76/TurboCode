@@ -57,6 +57,10 @@ struct ChatBlockView: View {
             if let publication = block.editorialPublication {
                 EditorialPublicationWidget(publication: publication)
             }
+        case .taskList:
+            if let list = block.taskList {
+                TaskListWidget(list: list)
+            }
         }
     }
 

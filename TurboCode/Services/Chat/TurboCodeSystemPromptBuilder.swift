@@ -113,6 +113,12 @@ nonisolated enum TurboCodeSystemPromptBuilder {
             } else {
                 sections.append(contentsOf: defaultSections(for: area, context: context).map { (area, $0) })
             }
+            // The task list is part of the product: its managed area follows
+            // Identity, the first thing the model reads, so a custom prompt
+            // that rewrites Identity keeps it.
+            if area == .identity, let rule = taskListSection(for: context, tools: tools) {
+                sections.append((.taskList, rule))
+            }
         }
 
         // Managed areas from here on. The precedence line is stated only when
@@ -261,10 +267,49 @@ nonisolated enum TurboCodeSystemPromptBuilder {
             return [workingPrinciplesSection(for: context)]
         case .userContext, .rules, .examples:
             return []
-        case .aboutApp, .reasoning, .tools, .catalogs, .session, .finalReminder:
+        case .taskList, .aboutApp, .reasoning, .tools, .catalogs, .session, .finalReminder:
             return []
         }
     }
+
+    /// The mandatory task list rule, or nil when the session has no
+    /// task_list (delegated workers). It states the purpose and one criterion,
+    /// never a list of cases: an enumeration makes the model match requests
+    /// against it and miss work it does not mention (a web research, say).
+    /// How to split and track the work lives in the tasks skill.
+    /// Part of the product: it sits in its own
+    /// managed area right after Identity and opens with a one-line mandate,
+    /// so a custom prompt that rewrites Identity cannot drop it. Governance, not a check the
+    /// tool enforces: capable models follow it once they know the user watches
+    /// the list live. The skill clause names the core skills
+    /// (CoreSkillCatalog) only when offered; names are literal because this
+    /// file also builds in turbocode-acp.
+    private static func taskListSection(
+        for context: TurboCodeSystemPromptContext,
+        tools: Set<ToolCapabilityID>
+    ) -> String? {
+        guard tools.contains(.taskList) else { return nil }
+        let names = tools.contains(.loadSkill)
+            ? Set(context.availableSkills.map(\.name))
+            : []
+        let skills = switch (names.contains("tasks"), names.contains("plan")) {
+        case (true, true): "\nLoad the tasks skill for how to split and track the work, and the plan skill first when the right approach is unclear."
+        case (true, false): "\nLoad the tasks skill for how to split and track the work."
+        case (false, true): "\nLoad the plan skill first when the right approach is unclear."
+        case (false, false): ""
+        }
+        return """
+            Task list:
+            \(taskListMandate)
+            Show the steps before you start and keep them current as you go: \
+            the user should never wonder what you are doing or how far along you \
+            are. Judge the steps by the work you will actually do, not by how \
+            short the request sounds. Mark a step done only when it really is.\(skills)
+            """
+    }
+
+    private static let taskListMandate =
+        "Using task_list is mandatory for any operation: it keeps the user informed of your work."
 
     /// Keeps a user-authored prompt from loosening the managed contract that
     /// follows it; small models otherwise obey whichever line sounds closest.

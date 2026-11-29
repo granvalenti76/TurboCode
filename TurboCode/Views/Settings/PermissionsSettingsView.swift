@@ -36,6 +36,8 @@ struct PermissionsSettingsView: View {
                 }
             }
 
+            WebSearchSettingsSection()
+
             Section("Apple Integrations") {
                 Toggle(isOn: s.agentTuning.experimental.xcodeMCPEnabled) {
                     Text("Xcode MCP")

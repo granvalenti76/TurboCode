@@ -191,6 +191,10 @@ nonisolated public struct AgentPolicy: Codable, Hashable, Sendable {
     /// llama-server reports the loaded context through `/props`, so other
     /// servers never reach the threshold.
     public var autoCompactThresholdPercent: Int
+    /// Asks the on-device model, before each message, whether the request is
+    /// multi-step work and, if so, appends a task_list reminder to the
+    /// model-facing text. Off by default: it adds an on-device call per send.
+    public var suggestsTaskList: Bool
 
     public static let autoCompactThresholdRange = 50...95
     public static let defaultAutoCompactThresholdPercent = 80
@@ -198,15 +202,17 @@ nonisolated public struct AgentPolicy: Codable, Hashable, Sendable {
     public init(
         responseStyle: AgentResponseStyle = .balanced,
         verifiesChanges: Bool = true,
-        autoCompactThresholdPercent: Int = AgentPolicy.defaultAutoCompactThresholdPercent
+        autoCompactThresholdPercent: Int = AgentPolicy.defaultAutoCompactThresholdPercent,
+        suggestsTaskList: Bool = false
     ) {
         self.responseStyle = responseStyle
         self.verifiesChanges = verifiesChanges
         self.autoCompactThresholdPercent = autoCompactThresholdPercent
+        self.suggestsTaskList = suggestsTaskList
     }
 
     private enum CodingKeys: String, CodingKey {
-        case responseStyle, verifiesChanges, autoCompactThresholdPercent
+        case responseStyle, verifiesChanges, autoCompactThresholdPercent, suggestsTaskList
     }
 
     public init(from decoder: Decoder) throws {
@@ -220,6 +226,8 @@ nonisolated public struct AgentPolicy: Codable, Hashable, Sendable {
             Int.self,
             forKey: .autoCompactThresholdPercent
         ) ?? AgentPolicy.defaultAutoCompactThresholdPercent
+        // Opt-in: settings saved before the option existed keep it off.
+        suggestsTaskList = try values.decodeIfPresent(Bool.self, forKey: .suggestsTaskList) ?? false
     }
 }
 

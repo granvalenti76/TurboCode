@@ -194,6 +194,8 @@ nonisolated public struct StoredBlock: Codable, Hashable, Sendable, Identifiable
     public var workspaceListing: WorkspaceListingBlock?
     public var pluginWidget: TypeScriptPluginWidgetReceipt?
     public var editorialPublication: EditorialPublicationBlock?
+    /// Optional, so sessions saved before task lists decode unchanged (v1).
+    public var taskList: TaskListBlock?
     var steeringDelivery: SteeringDeliveryMetadata?
 
     public init(id: String = UUID().uuidString, kind: String, text: String,

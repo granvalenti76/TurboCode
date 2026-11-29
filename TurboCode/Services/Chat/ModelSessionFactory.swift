@@ -76,6 +76,10 @@ nonisolated struct ModelSessionConfiguration: Sendable {
     /// True when the user turned on the System Prompt Builder skill for this
     /// Coding session. Background and delegated sessions keep it off.
     var systemPromptBuilderEnabled = false
+    /// True when the user turned Web Search on for this session and a Brave
+    /// key is saved. Background and delegated sessions keep it off, so no
+    /// query leaves the Mac without the user's switch.
+    var webSearchEnabled = false
     /// The user's system prompt for each profile, resolved by
     /// `ModelRuntimeStore`. A configuration built elsewhere keeps the built-in
     /// prompt. The Coding and Studio choices apply wherever the store builds
@@ -439,7 +443,12 @@ nonisolated enum ModelSessionFactory {
                     .writeOnDevice,
                     .createSkill,
                     .safariMCP,
-                    .connector
+                    .connector,
+                    .webSearch,
+                    // StandaloneProfile builds the workspace tools itself;
+                    // anything it does not know must be listed here or the
+                    // catalog assignment is silently dropped.
+                    .taskList
                 ],
             repositoryMapContextTokens: activeRemoteConfiguration?.contextWindowTokens
                 ?? 32_768,
@@ -870,6 +879,18 @@ nonisolated enum ModelSessionFactory {
                         probeServer: { await LlamaServerRuntimeProbe.supportsVision(from: $0) }
                     )
                 }
+            case .webSearch:
+                guard configuration.webSearchEnabled else { return nil }
+                // Apple's on-device model has no configured window; the
+                // feature then asks Brave for its minimum budget.
+                return WebSearchTool(
+                    router: WebSearchRouter(providers: WebSearchFeature.providers()),
+                    tokenBudget: WebSearchFeature.tokenBudget(
+                        contextWindowTokens: configuration.activeRemoteModel?.contextWindowTokens
+                    )
+                )
+            case .taskList:
+                return TaskListTool(receiptRegistry: receiptRegistry)
             case .loadSkill:
                 guard !configuration.availableSkills.isEmpty else { return nil }
                 return LoadSkillTool(skills: configuration.availableSkills)
@@ -1104,6 +1125,7 @@ nonisolated enum ModelSessionFactory {
             safariMCPEnabled: configuration.agentTuning.experimental.safariMCPEnabled,
             xcodeMCPEnabled: configuration.agentTuning.experimental.xcodeMCPEnabled,
             hasSessionConnectors: !configuration.connectors.isEmpty,
+            webSearchEnabled: configuration.webSearchEnabled,
             hasDelegateModel: configuration.delegateRemoteModel.enabled,
             repositoryMapDetail: repositoryMap?.detail
         )

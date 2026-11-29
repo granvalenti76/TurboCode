@@ -16,6 +16,30 @@ nonisolated enum BashSandboxMonitorStart: Sendable {
 nonisolated struct BashSandboxViolation: Sendable, Equatable {
     let operation: String
     let path: String
+
+    /// True for reads; writes, unlinks, and other mutations count as writes so
+    /// the approval title never understates what a rerun would allow.
+    var isRead: Bool { operation.hasPrefix("file-read") }
+}
+
+/// Character devices every process may open while running a command that
+/// stays inside the workspace: dyld opens `/dev/dtracehelper` read-write at
+/// launch, and zsh opens `/dev/tty` for its controlling terminal. They hold no
+/// user data, so touching them is not "access outside the workspace". The Bash
+/// sandbox profile allows data writes to exactly these nodes, and the log
+/// parser drops them as a second line of defence, so `ls -la` never asks for
+/// external access.
+nonisolated enum BashSandboxBenignDevices {
+    static let paths: [String] = [
+        "/dev/null", "/dev/zero", "/dev/tty", "/dev/dtracehelper",
+        "/dev/stdout", "/dev/stderr", "/dev/random", "/dev/urandom"
+    ]
+    /// `/dev/fd/N` aliases the command's own descriptors.
+    static let subpaths: [String] = ["/dev/fd"]
+
+    static func contains(_ path: String) -> Bool {
+        paths.contains(path) || subpaths.contains { path.hasPrefix($0 + "/") }
+    }
 }
 
 nonisolated struct BashSandboxMonitorObservation: Sendable, Equatable {
@@ -109,6 +133,8 @@ nonisolated struct BashSandboxLogParser: Sendable {
         let path = fields.count == 5
             ? String(fields[4])
             : "unspecified filesystem target"
+        // Device nodes are not workspace or user data; see BashSandboxBenignDevices.
+        guard !BashSandboxBenignDevices.contains(path) else { return }
         let violation = BashSandboxViolation(
             operation: String(fields[3]),
             path: path

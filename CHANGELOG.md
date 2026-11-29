@@ -5,6 +5,87 @@ All notable changes to TurboCode are documented in this file.
 The project follows Semantic Versioning while its public API and persisted
 formats continue to evolve before 1.0.
 
+## [0.67] - 2026-11-29
+
+TurboCode 0.67 shows its plan while it works: a task list above the reply
+fills in step by step, in Coding and in Studio. Sessions can search the web
+through your own SearXNG instance or Brave, Bash stops asking approval for
+ordinary commands inside the workspace, and Prassitele's sculpting skills
+run as Python scripts in Coding sessions.
+
+### Features
+
+- Added a **task list**. Before multi-step work the model lays out its
+  steps in a quiet frame above the reply, with one dot per step that fills
+  as each step finishes and a soft pulse on the step in progress. It
+  updates in place as work is found, and is saved with the session. Reduce
+  Motion keeps only the state changes, and every row has a VoiceOver
+  label.
+- The task list is part of every Coding and Studio session, custom
+  profiles and custom system prompts included. Its rule sits right after
+  Identity in the system prompt, in a part that TurboCode manages.
+- Two built-in skills, **plan** and **tasks**, give the model the method
+  behind the list: thinking an unclear request through, splitting work
+  into one to eight checkable steps, and keeping the list current. A user
+  skill with the same name replaces them.
+- **Suggest a task list**, an opt-in switch under **Settings → Agents →
+  Behavior**, asks the Apple on-device model before each message whether the request needs several
+  steps, and if so reminds the working model to use the list. A no, a
+  timeout, or an unavailable on-device model leaves the message unchanged.
+- Added **Web Search** for Coding and Studio sessions, turned on per
+  session from a chip on the home view or on the Connectors page. It tries
+  your SearXNG instance first and Brave's LLM Context API when SearXNG is
+  off or fails. Results come back as numbered sources, sized to the
+  model's context window. Set it up under **Settings → Permissions**, where
+  both providers have a **Verify** button.
+- The Coding home view shows the connector switches for the chat about to
+  start, like Studio's.
+- Prassitele's **head** and **torso** blockout skills build a whole stage
+  with one bundled Python script in Coding sessions, with no Prassitele
+  checkout or numpy needed. Studio sessions get versions that use only the
+  connector. Both ask before the merge and remesh, which cannot be undone
+  part by part.
+
+### Fixes
+
+- Bash no longer asks to "rerun with external filesystem access" for
+  commands that stay inside the workspace, such as `ls -la`. The approval
+  card now says what was stopped (read, write, or both) and lists paths as
+  "Outside the workspace".
+- Python run through Bash no longer writes bytecode caches into
+  `~/Library/Caches`.
+- Prassitele's torso commands always pass the x offset; without it the
+  remesh numbers shifted and the torso was fused into a handful of quads.
+
+### Interventions
+
+- Web Search runs on the Mac, even in Studio, so the Brave key stays in the
+  Keychain and never enters the VM. The model sends only a query and
+  filters, never a URL, and delegated workers never receive the tool. It
+  is off in every new session.
+- `task_list` is added to every non-delegate profile, including custom
+  ones; it is the one tool that an explicit tool selection does not remove.
+  It touches neither the Mac nor the VM.
+- The system prompt gains the managed Task list area, so cached prompt
+  prefixes are rebuilt once after the update.
+- Task lists are stored in sessions as an optional field; the session
+  schema stays at version 1 and older sessions open unchanged.
+- **Suggest a task list** is off by default, and older settings files read
+  it as off. It never uses AnchorSignal.
+- Bash commands run in their own session with `/dev/null` as standard
+  input, and the sandbox allows writes to a closed list of harmless device
+  nodes such as `/dev/tty`.
+- Connectors declare their skills per session domain, and bundled skill
+  scripts are referenced through a `{{SKILL_DIR}}` placeholder.
+- Debug builds have a **Developer → Demo Sessions** menu that replays five
+  scripted sessions for screen recordings, three in Coding and two in
+  Studio. They run no model or tool, and every path they show is
+  fictional. Release builds do not include the menu.
+- The repository ignores a root `build/` folder.
+- New sources used by the `turbocode-acp` target are listed explicitly in
+  `project.pbxproj`.
+- Updated the application marketing version to 0.67.
+
 ## [0.66] - 2026-11-25
 
 TurboCode 0.66 lets you write your own system prompt, with the model's help

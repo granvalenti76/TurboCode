@@ -10,7 +10,7 @@ struct StudioSkillCatalogTests {
         let studio = StudioSkillCatalog.skills(for: .cowork)
         let skill = try #require(studio.first { $0.name == StudioSkillCatalog.webDesignSkillName })
 
-        #expect(studio.count == StudioSkillCatalog.resourceNames.count)
+        #expect(studio.count == StudioSkillCatalog.resourceNames.count + CoreSkillCatalog.resourceNames.count)
         #expect(!skill.description.isEmpty)
         #expect(skill.prompt.contains("--accent"))
         #expect(skill.prompt.contains("vm_view_image"))
@@ -20,7 +20,7 @@ struct StudioSkillCatalogTests {
     @Test("Every skill stays small and self-contained")
     func skillsRespectTheirBudget() {
         let skills = StudioSkillCatalog.skills(for: .cowork)
-        #expect(skills.count == StudioSkillCatalog.resourceNames.count)
+        #expect(skills.count == StudioSkillCatalog.resourceNames.count + CoreSkillCatalog.resourceNames.count)
         for skill in skills {
             // Loaded into sessions with as little as 32K of context: keep
             // each near 1,800 tokens. Raise this only with a measured reason.

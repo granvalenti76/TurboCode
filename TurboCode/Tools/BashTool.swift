@@ -148,9 +148,15 @@ private actor BashService {
         guard !observation.violations.isEmpty else {
             return first.outcome(observation).wrap(firstText)
         }
+        // The title names what the sandbox actually stopped (read, write, or
+        // both) instead of a generic "external filesystem access".
+        let reads = observation.violations.contains(where: \.isRead)
+        let writes = observation.violations.contains { !$0.isRead }
+        let access = reads && writes ? "read and write" : (writes ? "write" : "read")
         let authorized = await WorkspaceAccessGate.shared.authorizeExternalExecution(
             tool: "Bash", workspaceRoot: workspaceRoot,
             targetDescription: observation.violations.map(\.path).joined(separator: "\n"),
+            access: access,
             command: command, requestApproval: requestApproval
         )
         guard !Task.isCancelled else {
@@ -259,6 +265,10 @@ private actor BashService {
             "TMPDIR": outputDirectory.path,
             "HOME": shellHome.path,
             "XDG_CACHE_HOME": outputDirectory.appendingPathComponent("cache").path,
+            // Xcode's python3 otherwise writes bytecode to
+            // ~/Library/Caches/com.apple.python, outside the workspace, so
+            // every Python command asked for external access.
+            "PYTHONPYCACHEPREFIX": outputDirectory.appendingPathComponent("cache/python").path,
             "TURBOCODE_SDK_PACKAGE": sdkPackage,
             "PATH": commandPath
         ]) { _, new in new }
@@ -356,12 +366,20 @@ private actor BashService {
             (allow file-write* (literal "\(workspace)/.swiftpm"))
             (allow file-write* (subpath "\(workspace)/.swiftpm"))
             """
+        // Data writes only (no create/unlink) to the device nodes that zsh and
+        // dyld open for every command. Without this, each command, including
+        // `ls -la` in the workspace, logged a denial and asked for external
+        // access. The list is shared with the log parser.
+        let benignDevices = (
+            BashSandboxBenignDevices.paths.map { "(literal \"\($0)\")" }
+            + BashSandboxBenignDevices.subpaths.map { "(subpath \"\($0)\")" }
+        ).joined(separator: " ")
         return """
         (version 1)
         (allow default)
         \(networkPolicy)
         \(filePolicy)
-        (allow file-write-data (literal "/dev/null"))
+        (allow file-write-data \(benignDevices))
         """
     }
 

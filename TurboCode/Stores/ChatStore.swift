@@ -33,6 +33,7 @@ public final class ChatStore {
     public var busy: Bool {
         agentRuntimeProjectionStore.hasActiveOperation
             || presentationViewModel.isProfileTransitioning
+            || demoSessionPlayer.isPlaying
     }
 
     /// Value-only steering projection for the composer card. Delivery state is
@@ -93,6 +94,9 @@ public final class ChatStore {
     /// stable while construction lives in the non-observable assembly.
     private let assembly: ChatApplicationAssembly
     private let workspaceFilePreviewService = WorkspaceFilePreviewService()
+    /// Replays scripted marketing sessions (Developer ▸ Demo Sessions). It
+    /// feeds the same presentation stores as a real turn and nothing else.
+    let demoSessionPlayer: DemoSessionPlayer
     var workspaceStore: WorkspaceStore { assembly.workspaceStore }
     var conversationStore: ConversationStore { assembly.conversationStore }
     var toolInteractionStore: ToolInteractionStore { assembly.toolInteractionStore }
@@ -263,6 +267,10 @@ public final class ChatStore {
             gitService: gitService,
             diffPatchService: diffPatchService,
             workspaceDefaults: workspaceDefaults
+        )
+        self.demoSessionPlayer = DemoSessionPlayer(
+            timeline: assembly.timelineStore,
+            tools: assembly.toolInteractionStore
         )
     }
 
@@ -499,6 +507,9 @@ public final class ChatStore {
     /// SwiftUI from building the previous, potentially large timeline merely to
     /// replace it one run-loop later when leaving a utility destination.
     public func openThread(_ id: String) async {
+        // A demo replay writes into the visible timeline; leaving its chat
+        // must end it, or it would keep writing into the session opened next.
+        if id != activeThreadId { demoSessionPlayer.stop() }
         guard await openWithoutInterruptingTurn(id) else { return }
         await conversationLifecycleCoordinator.openThread(id)
         backgroundTurnStore.markSeen(id)
@@ -714,6 +725,30 @@ public final class ChatStore {
         return true
     }
 
+    /// Turns Web Search on or off for the active session, in Coding and
+    /// Studio alike. Same rules as `setConnector`: no change mid-turn, and the
+    /// session is rebuilt with or without `web_search`. Refused without a
+    /// configured provider, so the stored switch never claims a tool the
+    /// session lacks.
+    @discardableResult
+    func setWebSearch(enabled: Bool) async -> Bool {
+        guard !busy else { return false }
+        guard !enabled || WebSearchFeature.isAvailable else { return false }
+        if activeConversation == nil { await ensureActiveThread() }
+        guard let conversation = activeConversation else { return false }
+        conversationStore.setConnectors(
+            MCPConnectorCatalog.ids(
+                conversation.connectors,
+                setting: WebSearchFeature.id,
+                enabled: enabled
+            ),
+            for: conversation.id
+        )
+        await persistConversationMetadata(for: conversation.id)
+        _ = await profileSelectionCoordinator.rebuildSession()
+        return true
+    }
+
     // MARK: System prompt trials
 
     /// Opens a new chat, in the kind of session the user is in, that runs a
@@ -895,6 +930,77 @@ public final class ChatStore {
         await installNewThread(title: title, mode: mode)
     }
 
+    /// Opens a new chat titled after `script` and replays it for a screen
+    /// recording, then saves it so the finished session can be reopened.
+    /// Refused while a real turn runs, so a demo never cancels user work.
+    func playDemoSession(_ script: DemoScript) async {
+        guard !busy, backgroundTurnStore.runningThreadID == nil else { return }
+        if script.domain == .cowork {
+            guard canPlayStudioDemo else { return }
+            // Set the domain directly: `setActiveDomain` would first open the
+            // most recent Studio session, which the new demo chat replaces.
+            if conversationStore.activeDomain != .cowork {
+                conversationStore.activeDomain = .cowork
+                UserDefaults.standard.set(SessionDomain.cowork.rawValue, forKey: Self.activeDomainKey)
+                selectedProject = nil
+            }
+        }
+        await installNewThread(title: script.title, mode: .agent)
+        guard let threadID = activeThreadId else { return }
+        await demoSessionPlayer.play(
+            script,
+            model: composerModel,
+            effects: demoEffects(for: threadID)
+        )
+        // The user may have left the demo chat while it played (that stops
+        // it). Persistence only accepts the visible thread and asserts
+        // otherwise; navigation already saved the outgoing demo.
+        guard activeThreadId == threadID else { return }
+        await persistSession(for: threadID)
+    }
+
+    /// Studio demos need the Studio domain to be activated, because the
+    /// Artifacts inspector reads the session outbox that Studio owns.
+    var canPlayStudioDemo: Bool {
+        profileSelectionCoordinator.coworkProvider != nil
+    }
+
+    /// Host side of a Studio demo. The artifact is written only into the demo
+    /// session's own outbox, the folder the VM would have written to, so the
+    /// inspector previews a real file; nothing reaches the workspace, and
+    /// exporting it still goes through the approval-gated Review & Export.
+    /// The VM is never started.
+    private func demoEffects(for threadID: String) -> DemoEffects {
+        DemoEffects(
+            writeArtifact: { [weak self] path, contents in
+                guard let self,
+                      let conversation = self.conversationStore.conversation(id: threadID),
+                      conversation.domain == .cowork,
+                      let provider = self.profileSelectionCoordinator.coworkProvider else { return }
+                let outbox = provider.outbox(for: conversation)
+                let fileURL = outbox.appending(path: path)
+                // Script paths are literals, but keep the outbox boundary anyway.
+                guard fileURL.standardizedFileURL.path.hasPrefix(outbox.standardizedFileURL.path + "/") else { return }
+                try? FileManager.default.createDirectory(
+                    at: fileURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try? Data(contents.utf8).write(to: fileURL, options: .atomic)
+            },
+            showArtifact: { [weak self] path in
+                guard let self, self.activeThreadId == threadID else { return }
+                self.workbenchStore.coworkArtifactSelection[threadID] = path
+                // The inspector lists the outbox when it appears; closing an
+                // already open one first makes it list the new file now.
+                if self.workbenchStore.rightPanelMode == .artifacts {
+                    self.workbenchStore.rightPanelMode = nil
+                    await Task.yield()
+                }
+                self.workbenchStore.rightPanelMode = .artifacts
+            }
+        )
+    }
+
     /// Confirmed from the alert: stops the running turn and opens the chat.
     func confirmNewChatInterruption() async {
         guard let request = pendingNewChatInterruption else { return }
@@ -903,6 +1009,7 @@ public final class ChatStore {
     }
 
     private func installNewThread(title: String, mode: ConversationMode) async {
+        demoSessionPlayer.stop()
         backgroundTurnStore.endPreview()
         await conversationLifecycleCoordinator.createThread(
             title: title,
@@ -1425,6 +1532,8 @@ public final class ChatStore {
     }
 
     public func interrupt() async {
+        // Stop also ends a demo replay; the runtime below has nothing running.
+        demoSessionPlayer.stop()
         await assembly.steeringCoordinator.pause()
         await agentRuntime.requestOperationCancellation()
         let shouldInterruptCodex = activeBackend == .codex

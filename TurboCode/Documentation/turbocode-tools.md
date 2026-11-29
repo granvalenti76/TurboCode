@@ -238,6 +238,46 @@ Images a connector returns, such as a view of a sculpture, are shown to models
 with vision and left out for the others. The gateway is never passed to
 delegated workers and is not available to the Codex backend.
 
+### `web_search`
+
+Searches the web and returns numbered sources with their URLs and text. It
+uses your SearXNG instance first when it is on (free, short summaries), and
+Brave Search when a key is saved (paid, the relevant text of each page); Brave
+answers only when SearXNG fails, and the result says which one answered.
+Configure both in **Settings › Permissions › Web Search**. The tool is
+registered only when a provider is configured and you turned **Web Search** on
+for the session, next to the connectors on the home view or in
+**Connectors**. It is off in every new session.
+
+Turning it on is the approval: searches are not confirmed one by one. Only the
+model's query, with an optional freshness filter and country code, is sent, to
+the SearXNG URL you entered or to Brave; the model cannot choose a URL. The
+tool runs on the Mac in Coding and Studio sessions alike, so the key never
+enters the Studio VM. Each search uses
+a context budget sized to the model's window. It is never passed to delegated
+workers.
+
+### `task_list`
+
+Shows the steps of the model's work in a light frame above its reply and marks
+each one as it goes: an empty dot for a step not started, a ring for the step
+in progress, a filled dot when it is done. Using it is mandatory for any
+operation: the system prompt says so right after the model's identity, in a
+"Task list" area that a custom prompt cannot remove. The model calls `set`
+with one to eight short steps, then `update` with a step number and `active`
+or `done`. Calling `set` again, for example to add work found along the way,
+keeps the state of steps with an unchanged title and updates the same frame.
+A new request gets a new list, and steps the model never finished stay empty.
+The frame is saved with the session.
+
+The `tasks` and `plan` skills, built into every Coding and Studio session, tell
+the model how to split and track the work and when to plan first.
+
+It changes nothing on the Mac or in the Studio VM, so it is part of every
+Coding and Studio session, custom profiles included, and cannot be removed in
+Profiles. Delegated workers do not get it: they report to the coordinator, not
+to you.
+
 ## Studio VM tools
 
 Studio sessions have a fixed tool surface: the product guide, Markdown skills
@@ -245,8 +285,11 @@ when installed, and the tools below. They act only inside the isolated
 Studio Linux VM. No Coding profile, default or custom, can include them, and a
 Studio session never receives workspace, Git, Xcode, SwiftPM, Safari, Xcode
 MCP, plugin, or delegation tools that could read or change the Mac. The one
-exception is `connector`, and only in a session where you enabled a connector:
-it talks to a named app, not to the Mac's shell or files.
+exceptions are `connector`, only in a session where you enabled a connector
+(it talks to a named app, not to the Mac's shell or files), and `web_search`,
+only in a session where you turned it on (it sends a query to SearXNG or
+Brave and reads nothing on the Mac), and `task_list`, in every Studio session
+(it only draws progress in the chat).
 
 ### `vm_exec`
 

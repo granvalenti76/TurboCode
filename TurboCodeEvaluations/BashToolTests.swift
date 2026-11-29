@@ -225,6 +225,72 @@ struct BashToolTests {
         #expect(output.contains("approved"))
         #expect(await approvals.value == 1)
     }
+
+    @Test("Listing the workspace never asks for external access")
+    func workspaceListingRunsWithoutApproval() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TurboCode-BashListing-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try "hello".write(to: workspace.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let approvals = ApprovalCounter()
+        let tool = BashTool(
+            workspaceRoot: workspace.path,
+            sdkRoot: root.appendingPathComponent("sdk", isDirectory: true).path,
+            homeDirectory: root.appendingPathComponent("home", isDirectory: true).path,
+            requestApproval: { request in
+                await approvals.increment()
+                return await request.action()
+            }
+        )
+        let output = try await tool.call(
+            arguments: BashArguments(command: "ls -la", timeoutSeconds: 10, maxOutputCharacters: 4_000)
+        )
+
+        #expect(output.contains("notes.txt"))
+        #expect(!output.contains("First attempt:"), "\(output)")
+        #expect(await approvals.value == 0)
+    }
+
+    /// The rule is general, not per command: anything that stays inside the
+    /// workspace runs without a prompt. Each entry exercises a different
+    /// implicit side effect (git config, interpreter caches, archives).
+    @Test(
+        "Common workspace commands never ask for external access",
+        arguments: [
+            "cat notes.txt", "echo hi > b.txt", "mkdir -p d/e && touch d/e/f",
+            "cp notes.txt c.txt && mv c.txt d/", "rm -f b.txt", "find . -name '*.txt'",
+            "grep -rn hello .", "sed -i '' 's/hello/ciao/' notes.txt", "tar czf x.tgz notes.txt",
+            "git init -q && git status", "python3 -c 'import json; print(1)'",
+            "node -e 'console.log(1)'", "swift --version"
+        ]
+    )
+    func workspaceCommandsRunWithoutApproval(command: String) async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TurboCode-BashCommon-\(UUID().uuidString)", isDirectory: true)
+        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try "hello".write(to: workspace.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let approvals = ApprovalCounter()
+        let tool = BashTool(
+            workspaceRoot: workspace.path,
+            sdkRoot: root.appendingPathComponent("sdk", isDirectory: true).path,
+            homeDirectory: root.appendingPathComponent("home", isDirectory: true).path,
+            requestApproval: { _ in
+                await approvals.increment()
+                return "denied"
+            }
+        )
+        let output = try await tool.call(
+            arguments: BashArguments(command: command, timeoutSeconds: 30, maxOutputCharacters: 8_000)
+        )
+
+        #expect(await approvals.value == 0, "\(output)")
+    }
 }
 
 private actor ApprovalCounter {

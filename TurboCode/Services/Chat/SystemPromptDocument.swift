@@ -10,8 +10,12 @@ import Foundation
 /// an editable area; they never move an area. Adding a case changes the
 /// persisted vocabulary, so append new areas instead of renaming raw values.
 nonisolated enum SystemPromptArea: String, Codable, CodingKeyRepresentable, CaseIterable, Sendable {
-    // User-editable areas, in reading order.
+    // User-editable areas, in reading order. `taskList` sits among them in
+    // reading order but is managed (see `isManaged`).
     case identity
+    /// The task list rule. Part of the product, so no document or profile can
+    /// remove it; it follows Identity, the first thing the model reads.
+    case taskList
     case personality
     case communication
     case workingMethod
@@ -36,7 +40,7 @@ nonisolated enum SystemPromptArea: String, Codable, CodingKeyRepresentable, Case
         case .identity, .personality, .communication, .workingMethod,
              .userContext, .rules, .examples:
             false
-        case .aboutApp, .reasoning, .tools, .catalogs, .session, .finalReminder:
+        case .taskList, .aboutApp, .reasoning, .tools, .catalogs, .session, .finalReminder:
             true
         }
     }
@@ -53,6 +57,7 @@ nonisolated enum SystemPromptArea: String, Codable, CodingKeyRepresentable, Case
         case .userContext: "User context"
         case .rules: "Rules"
         case .examples: "Examples"
+        case .taskList: "Task list"
         case .aboutApp: "About the app"
         case .reasoning: "Reasoning"
         case .tools: "Tools & rules"

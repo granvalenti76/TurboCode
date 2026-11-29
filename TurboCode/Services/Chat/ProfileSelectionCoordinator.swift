@@ -76,6 +76,11 @@ final class ProfileSelectionCoordinator {
         configuration.systemPromptBuilderEnabled = activeConversation.map {
             SystemPromptBuilderFeature.isEnabled(ids: $0.connectors, domain: $0.domain)
         } ?? false
+        // Checked at build time: removing every provider in Settings takes
+        // the tool out of the next rebuilt session even if the switch stays on.
+        configuration.webSearchEnabled = activeConversation.map {
+            WebSearchFeature.isEnabled(ids: $0.connectors, isAvailable: WebSearchFeature.isAvailable)
+        } ?? false
         // A "Try" chat runs the prompt under trial in place of its profile's,
         // always at its current version. Applied here because, like the
         // connectors, it belongs to the conversation, not to the profile.
@@ -103,8 +108,10 @@ final class ProfileSelectionCoordinator {
     }
 
     /// The skill catalog of the active conversation. A Studio session takes
-    /// the profile's Studio selection (user and bundled Studio skills); a
-    /// Coding session keeps `codingSkills`. Connector skills are added last
+    /// the profile's Studio selection (user and bundled Studio skills, which
+    /// include the core `plan` and `tasks`); a Coding session keeps
+    /// `codingSkills` plus the core skills, except on Codex, which has no
+    /// `task_list` for them to drive. Connector skills are added last
     /// because they follow the connector, not the profile. One function
     /// feeds both the session and the composer so the two cannot drift apart.
     private func sessionSkillCatalog(
@@ -118,9 +125,9 @@ final class ProfileSelectionCoordinator {
                 bundled: StudioSkillCatalog.skills(for: domain),
                 profile: modelRuntime.activeDynamicProfile
             )
-            : codingSkills
+            : (modelRuntime.activeBackend == .codex ? codingSkills : CoreSkillCatalog.adding(to: codingSkills))
         return MCPConnectorCatalog.catalog(
-            adding: MCPConnectorCatalog.skills(for: connectors),
+            adding: MCPConnectorCatalog.skills(for: connectors, domain: domain),
             to: base
         )
     }

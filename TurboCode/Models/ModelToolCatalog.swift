@@ -31,10 +31,18 @@ nonisolated enum ToolCapabilityID: String, CaseIterable, Codable, Sendable, Hash
     case safariMCP = "safari_mcp"
     case xcodeMCP = "xcode_mcp"
     /// Gateway to the connectors the user turned on for one session. It is
-    /// registered from the session, never from profile membership, and is the
-    /// only capability besides the VM tools a Cowork session can receive.
+    /// registered from the session, never from profile membership. With
+    /// `webSearch` it is one of the two non-VM capabilities a Cowork session
+    /// can receive.
     case connector
+    /// Brave web search. Like the connector gateway it is registered from the
+    /// session switch, never from profile membership, and it may also join a
+    /// Cowork session: it runs on the Mac, so the key never enters the VM.
+    case webSearch = "web_search"
     case loadSkill = "load_skill"
+    /// Progress widget for multi-step work. It only produces a receipt, so
+    /// it is the one non-VM tool that every Studio session holds by default.
+    case taskList = "task_list"
     case createSkill = "create_skill"
     case delegateTask = "delegate_task"
     case callPowerfulModel = "call_powerful_model"
@@ -89,6 +97,8 @@ nonisolated enum ToolAvailabilityRequirement: Sendable, Hashable {
     case xcodeMCP
     /// Registered only while the session has at least one connector enabled.
     case connectors
+    /// Registered only while the session turned Web Search on with a saved key.
+    case webSearch
     /// Registered only in Cowork sessions, never from profile membership.
     case coworkVM
 }
@@ -100,6 +110,8 @@ nonisolated struct ToolAccessContext: Sendable, Hashable {
     let xcodeMCPEnabled: Bool
     /// Whether the user enabled at least one connector for the session.
     let hasSessionConnectors: Bool
+    /// Whether the session turned Web Search on and a Brave key is saved.
+    let webSearchEnabled: Bool
     let hasDelegateModel: Bool
     let repositoryMapDetail: RepositoryMapDetail?
 
@@ -109,6 +121,7 @@ nonisolated struct ToolAccessContext: Sendable, Hashable {
         safariMCPEnabled: Bool = false,
         xcodeMCPEnabled: Bool = false,
         hasSessionConnectors: Bool = false,
+        webSearchEnabled: Bool = false,
         hasDelegateModel: Bool,
         repositoryMapDetail: RepositoryMapDetail?
     ) {
@@ -117,6 +130,7 @@ nonisolated struct ToolAccessContext: Sendable, Hashable {
         self.safariMCPEnabled = safariMCPEnabled
         self.xcodeMCPEnabled = xcodeMCPEnabled
         self.hasSessionConnectors = hasSessionConnectors
+        self.webSearchEnabled = webSearchEnabled
         self.hasDelegateModel = hasDelegateModel
         self.repositoryMapDetail = repositoryMapDetail
     }
@@ -280,6 +294,22 @@ nonisolated enum ModelToolCatalog {
             hasNativePresentation: false
         ),
         .init(
+            id: .webSearch,
+            name: "Web Search",
+            summary: "Search the web with Brave when Web Search is on for the session.",
+            category: .discovery,
+            systemImage: "globe",
+            hasNativePresentation: false
+        ),
+        .init(
+            id: .taskList,
+            name: "Task List",
+            summary: "Show the steps of a multi-step task and mark each one as it finishes.",
+            category: .orchestration,
+            systemImage: "checklist",
+            hasNativePresentation: true
+        ),
+        .init(
             id: .loadSkill,
             name: "Load Skill",
             summary: "Load a matching workspace skill on demand.",
@@ -361,6 +391,9 @@ nonisolated enum ModelToolCatalog {
     private static let coworkMemberships: [(ToolCapabilityID, ToolAvailabilityRequirement)] = [
         (.turboCodeGuide, .always),
         (.loadSkill, .skills),
+        // Draws progress on the Mac and touches neither the Mac nor the VM.
+        // Required, not optional: the user wants it in every Studio session.
+        (.taskList, .always),
         (.vmExec, .coworkVM),
         (.vmFile, .coworkVM),
         (.vmExport, .coworkVM),
@@ -395,9 +428,11 @@ nonisolated enum ModelToolCatalog {
     /// exist; a profile override may only drop optional ones. Every capability
     /// that can read or change the Mac is absent by construction.
     ///
-    /// The one addition is the connector gateway, and only for a session whose
-    /// user enabled a connector: it reaches a named app through that app's own
-    /// MCP operations, not the Mac's shell or files.
+    /// The additions are the connector gateway, only for a session whose user
+    /// enabled a connector (it reaches a named app through that app's own MCP
+    /// operations, not the Mac's shell or files), and `web_search`, only for a
+    /// session whose user turned it on (it sends a query to Brave and returns
+    /// text; it reads nothing on the Mac and passes no key to the VM).
     ///
     /// `selectedIDs` is a profile override's Studio selection. It can only
     /// remove optional tools, never a required one and never add one: the
@@ -415,6 +450,11 @@ nonisolated enum ModelToolCatalog {
         }
         if context.hasSessionConnectors {
             memberships.append((.connector, .connectors))
+        }
+        // Runs on the Mac, not in the VM: only the query leaves, the key stays
+        // in the Keychain. A profile's Studio selection cannot add or drop it.
+        if context.webSearchEnabled {
+            memberships.append((.webSearch, .webSearch))
         }
         let assignments = memberships.map { id, requirement in
             assignment(id: id, requirement: requirement, tier: tier, context: context)
@@ -475,8 +515,25 @@ nonisolated enum ModelToolCatalog {
            !memberships.contains(where: { $0.0 == .connector }) {
             memberships.append((.connector, .connectors))
         }
+        // Same per-session rule as connectors, including custom profiles.
+        if context.webSearchEnabled,
+           profile != .delegate,
+           !memberships.contains(where: { $0.0 == .webSearch }) {
+            memberships.append((.webSearch, .webSearch))
+        }
+        // task_list is part of the product, not a profile choice: the
+        // mandatory "Task list" prompt rule depends on it, so it joins every
+        // conversational session, custom profiles and dynamic routing
+        // included. This is the one exception to "explicit selections are
+        // authoritative". Delegated workers report to the coordinator, not
+        // to the user, so they never get it.
+        if profile != .delegate,
+           !memberships.contains(where: { $0.0 == .taskList }) {
+            memberships.append((.taskList, .always))
+        }
         let assignments = memberships.compactMap { id, requirement -> ModelToolAssignment? in
             if profile == .delegate, id == .connector { return nil }
+            if profile == .delegate, id == .webSearch { return nil }
             if profile == .delegate, id == .safariMCP { return nil }
             if profile == .delegate, id == .xcodeMCP { return nil }
             if requirement == .repositoryMap,
@@ -493,7 +550,7 @@ nonisolated enum ModelToolCatalog {
 
     private static func requirement(for id: ToolCapabilityID) -> ToolAvailabilityRequirement {
         switch id {
-        case .turboCodeGuide: .always
+        case .turboCodeGuide, .taskList: .always
         case .listWorkspace, .readFile, .searchWorkspace, .fileSystem, .git,
              .bash, .swiftPackageManager, .editFile, .writeOnDevice, .removeFile,
              .createSkill: .workspace
@@ -503,6 +560,7 @@ nonisolated enum ModelToolCatalog {
         case .safariMCP: .safariMCP
         case .xcodeMCP: .xcodeMCP
         case .connector: .connectors
+        case .webSearch: .webSearch
         case .delegateTask, .callPowerfulModel: .delegateModel
         case .vmExec, .vmFile, .vmExport, .vmViewImage: .coworkVM
         }
@@ -541,6 +599,7 @@ nonisolated enum ModelToolCatalog {
                 (.xcodeProject, .capableWorkspace),
                 (.editFile, .workspace),
                 (.loadSkill, .skills),
+                (.taskList, .always),
                 (.createSkill, .workspace)
             ]
         case .orchestrator:
@@ -548,6 +607,7 @@ nonisolated enum ModelToolCatalog {
                 (.listWorkspace, .workspace),
                 (.fileSystem, .workspace),
                 (.loadSkill, .skills),
+                (.taskList, .always),
                 (.createSkill, .workspace),
                 (.callPowerfulModel, .delegateModel)
             ]
@@ -599,6 +659,12 @@ nonisolated enum ModelToolCatalog {
                 id: id,
                 isRegistered: false,
                 unavailableReason: "Turn on a connector for the session in Connectors"
+            )
+        case .webSearch where !context.webSearchEnabled:
+            return .init(
+                id: id,
+                isRegistered: false,
+                unavailableReason: "Save a Brave Search key in Settings › Permissions and turn Web Search on for the session"
             )
         case .xcodeMCP where !context.xcodeMCPEnabled:
             return .init(

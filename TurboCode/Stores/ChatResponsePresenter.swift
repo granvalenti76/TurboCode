@@ -153,6 +153,8 @@ final class ChatResponsePresenter {
             reviewCoordinator?.repositoryChanged()
         case .repositoryChanged:
             reviewCoordinator?.repositoryChanged()
+        case .taskList(let list):
+            timeline.presentTaskList(list)
         }
     }
 

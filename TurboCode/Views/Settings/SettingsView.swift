@@ -649,6 +649,15 @@ struct AgentBehaviorSettingsView: View {
                 Toggle("Verify source changes", isOn: s.agentTuning.agent.verifiesChanges)
             }
 
+            // Governance aid, not a gate: the working model keeps task_list
+            // either way. See `TaskListAdvisor`.
+            Section("On-Device Assistance") {
+                Toggle("Suggest a task list", isOn: s.agentTuning.agent.suggestsTaskList)
+                Text("Before each message, the on-device model checks whether the request has several steps and reminds the agent to show them in a task list.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Context") {
                 Toggle("Compact automatically", isOn: autoCompactEnabled)
                 if settings.agentTuning.agent.autoCompactThresholdPercent > 0 {

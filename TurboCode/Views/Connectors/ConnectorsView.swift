@@ -27,9 +27,7 @@ struct ConnectorsView: View {
                         ConnectorCard(
                             systemImage: connector.systemImage,
                             name: connector.name,
-                            summary: connector.skillResource.map {
-                                "\(connector.summary) Adds the skill \($0), loaded only when a request needs it."
-                            } ?? connector.summary,
+                            summary: summary(for: connector),
                             status: status(for: connector),
                             scope: "This session",
                             isOn: sessionBinding(for: connector),
@@ -37,6 +35,7 @@ struct ConnectorsView: View {
                         )
                     }
                     safariCard
+                    webSearchCard
                 }
                 skillsSection
             }
@@ -88,6 +87,15 @@ struct ConnectorsView: View {
         // Changing the list rebuilds the session, which would cut a running
         // turn. Without a session yet, the switch creates one in this domain.
         !chatStore.busy && connector.domains.contains(chatStore.activeDomain)
+    }
+
+    /// The card text, naming the skills the connector adds. A skill with one
+    /// version per session type is still one skill to the user.
+    private func summary(for connector: MCPConnector) -> String {
+        let names = connector.skillNames
+        guard !names.isEmpty else { return connector.summary }
+        let noun = names.count == 1 ? "the skill" : "the skills"
+        return "\(connector.summary) Adds \(noun) \(names.joined(separator: " and ")), loaded only when a request needs it."
     }
 
     private func status(for connector: MCPConnector) -> ConnectorCard.Status {
@@ -153,6 +161,42 @@ struct ConnectorsView: View {
                 // Same rule as connectors: a rebuild would cut a running turn.
                 isEnabled: !isStudio && !chatStore.busy
             )
+        }
+    }
+
+    // MARK: Web Search
+
+    /// Listed with the connectors because it shares their per-session switch,
+    /// though it reaches a search service rather than an app on this Mac.
+    /// Without a provider the card points to Settings instead of offering a
+    /// switch that would build no tool.
+    private var webSearchCard: some View {
+        let available = settings.webSearchAvailable
+        return ConnectorCard(
+            systemImage: WebSearchFeature.systemImage,
+            name: WebSearchFeature.displayName,
+            summary: WebSearchFeature.summary,
+            status: available
+                ? .init(text: webSearchProviderText, tone: .neutral)
+                : .init(text: "Set up SearXNG or a Brave key in Settings › Permissions", tone: .attention),
+            scope: "This session",
+            isOn: Binding(
+                get: { available && chatStore.activeConversation?.connectors.contains(WebSearchFeature.id) == true },
+                set: { enabled in Task { await chatStore.setWebSearch(enabled: enabled) } }
+            ),
+            // Same rule as connectors: a rebuild would cut a running turn.
+            isEnabled: available && !chatStore.busy
+        )
+    }
+
+    /// Names the providers in the order `web_search` tries them.
+    private var webSearchProviderText: String {
+        let searxng = settings.searxngEnabled
+            && SearXNGClient.searchURL(for: settings.searxngURL) != nil
+        switch (searxng, settings.webSearchCredentialConfigured) {
+        case (true, true): return "SearXNG first, Brave if it fails"
+        case (true, false): return "Through your SearXNG instance"
+        default: return "Through Brave Search"
         }
     }
 

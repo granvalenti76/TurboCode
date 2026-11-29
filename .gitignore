@@ -18,6 +18,7 @@ xcode-mcp.md
 
 # Xcode and Swift build products
 .build/
+/build/
 DerivedData/
 *.xcresult
 

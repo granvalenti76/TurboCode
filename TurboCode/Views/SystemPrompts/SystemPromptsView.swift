@@ -461,7 +461,7 @@ extension SystemPromptArea {
         case .userContext: .teal
         case .rules: .pink
         case .examples: .yellow
-        case .aboutApp, .reasoning, .tools, .catalogs, .session, .finalReminder: .gray
+        case .taskList, .aboutApp, .reasoning, .tools, .catalogs, .session, .finalReminder: .gray
         }
     }
 
@@ -474,6 +474,7 @@ extension SystemPromptArea {
         case .userContext: "square.stack.3d.up"
         case .rules: "checklist"
         case .examples: "text.quote"
+        case .taskList: "checklist.checked"
         case .aboutApp: "info.circle"
         case .reasoning: "lightbulb"
         case .tools: "wrench.and.screwdriver"

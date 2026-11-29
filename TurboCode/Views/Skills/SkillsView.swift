@@ -1514,11 +1514,17 @@ struct SkillsView: View {
         StudioSkillCatalog.skills(for: .cowork)
     }
 
-    /// Every skill the active editor can offer: installed skills in Coding;
-    /// installed skills plus the bundled Studio ones a user skill of the same
-    /// name does not override, in Studio.
+    /// Skills shipped with the app for the active editor: the Studio ones
+    /// (which include the core skills) in Studio, the core `plan` and `tasks`
+    /// in Coding. All of them are locked on.
+    private var bundledEditorSkills: [TurboCodeSkillDefinition] {
+        editsStudio ? bundledStudioSkills : CoreSkillCatalog.skills()
+    }
+
+    /// Every skill the active editor can offer: installed skills plus the
+    /// bundled ones a user skill of the same name does not override.
     private var skillCandidates: [TurboCodeSkillDefinition] {
-        guard editsStudio else { return viewModel.installedSkills }
+        guard editsStudio else { return CoreSkillCatalog.adding(to: viewModel.installedSkills) }
         return DynamicProfileRuntimeSelection.studioSkills(
             from: viewModel.installedSkills,
             bundled: bundledStudioSkills,
@@ -1541,22 +1547,25 @@ struct SkillsView: View {
 
     private func isBundledStudioSkill(_ skill: TurboCodeSkillDefinition) -> Bool {
         !viewModel.installedSkills.contains { $0.name == skill.name }
-            && bundledStudioSkills.contains { $0.name == skill.name }
+            && bundledEditorSkills.contains { $0.name == skill.name }
     }
 
-    /// Core Studio tools cannot be removed; see `studioOptionalToolIDs`.
+    /// Core Studio tools cannot be removed (see `studioOptionalToolIDs`);
+    /// `task_list` is always on in Coding too (see `ModelToolCatalog.plan`).
     private func isLockedTool(_ id: ToolCapabilityID) -> Bool {
-        editsStudio && ModelToolCatalog.studioRequiredToolIDs.contains(id)
+        editsStudio
+            ? ModelToolCatalog.studioRequiredToolIDs.contains(id)
+            : id == .taskList
     }
 
-    /// Bundled Studio skills, or a user skill overriding one, cannot be removed.
+    /// Bundled skills, or a user skill overriding one, cannot be removed.
     private func isLockedSkill(_ name: String) -> Bool {
-        editsStudio
-            && DynamicProfileRuntimeSelection.lockedStudioSkillNames(bundled: bundledStudioSkills).contains(name)
+        DynamicProfileRuntimeSelection.lockedStudioSkillNames(bundled: bundledEditorSkills).contains(name)
     }
 
     private func containsTool(_ id: ToolCapabilityID) -> Bool {
-        editsStudio
+        if isLockedTool(id) { return true }
+        return editsStudio
             ? viewModel.draft?.containsStudioTool(id) == true
             : viewModel.containsTool(id)
     }
@@ -1643,7 +1652,7 @@ struct SkillsView: View {
                 availability: compatible
                     ? (editsStudio
                         ? (isLockedTool(tool.id) ? "Always on in Studio sessions" : "Included in Studio sessions")
-                        : "Included for \(option.id.displayName)")
+                        : (isLockedTool(tool.id) ? "Always on in Coding sessions" : "Included for \(option.id.displayName)"))
                     : "Not supported by \(option.id.displayName)",
                 isAvailable: compatible,
                 column: .included,
