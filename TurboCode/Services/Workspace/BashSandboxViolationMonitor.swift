@@ -67,6 +67,9 @@ nonisolated struct BashSandboxLogParser: Sendable {
     }
 
     static let sandboxSenderImagePath = "/System/Library/Extensions/Sandbox.kext/Contents/MacOS/Sandbox"
+    /// Start of the header `log stream` prints before its records (observed
+    /// on macOS 27.2: `Filtering the log data using "…"`).
+    static let streamBannerPrefix = Data("Filtering the log data using ".utf8)
 
     private var buffer = Data()
     private(set) var violations: [BashSandboxViolation] = []
@@ -102,6 +105,17 @@ nonisolated struct BashSandboxLogParser: Sendable {
         guard !data.isEmpty else { return }
         guard data.count <= 256_000 else {
             recordProblem("The sandbox log record exceeded the bounded parser buffer.")
+            return
+        }
+        // Even with `--style ndjson`, `log stream` first prints one plain-text
+        // banner describing its predicate. It is the tool's own header, not an
+        // event, and it marked every Bash observation incomplete, so every
+        // successful command was reported as a failure. Only that banner is
+        // skipped: every record is a JSON object, so a line starting with it
+        // cannot be an event, and any other undecodable line still makes the
+        // observation incomplete.
+        if data.first != UInt8(ascii: "{"),
+           data.starts(with: Self.streamBannerPrefix) {
             return
         }
         guard let record = try? JSONDecoder().decode(LogRecord.self, from: data) else {
