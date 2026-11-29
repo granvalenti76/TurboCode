@@ -35,6 +35,7 @@ final class MessageSendCoordinator {
     /// once by either the release callback or an immediate steering delivery.
     private var interruptedHistoryRestores: [TurnID: InterruptedHistoryRestore] = [:]
     private var currentDateStamp = CurrentDatePromptStamp()
+    private let taskListAdvisor: any TaskListAdvising
 
     init(
         runtime: AgentRuntime,
@@ -53,7 +54,8 @@ final class MessageSendCoordinator {
         profiles: ProfileSelectionCoordinator,
         lifecycle: ConversationLifecycleCoordinator,
         steering: SteeringCoordinator,
-        statistics: ComposerSessionStatisticsStore
+        statistics: ComposerSessionStatisticsStore,
+        taskListAdvisor: any TaskListAdvising = FoundationModelsTaskListAdvisor()
     ) {
         self.runtime = runtime
         self.llmRuntime = llmRuntime
@@ -72,6 +74,7 @@ final class MessageSendCoordinator {
         self.lifecycle = lifecycle
         self.steering = steering
         self.statistics = statistics
+        self.taskListAdvisor = taskListAdvisor
     }
 
     func preparePrompt(for text: String) async -> String? {
@@ -174,9 +177,13 @@ final class MessageSendCoordinator {
                         turnID: turnID
                     )
                 } else {
+                    let advisedText = await advisedPrompt(
+                        promptText,
+                        unstamped: unstampedPromptText
+                    )
                     await performNative(
                         displayText: displayText,
-                        promptText: promptText,
+                        promptText: advisedText,
                         imageAttachments: imageAttachments,
                         visibleInTimeline: visibleInTimeline,
                         turnID: turnID
@@ -204,6 +211,23 @@ final class MessageSendCoordinator {
             currentDateStamp.withdraw(conversationID: titleThreadID)
         }
         return admitted
+    }
+
+    /// Adds the optional task_list reminder to the model-facing text when
+    /// Behavior enables it and the on-device model reads `unstamped` as
+    /// multi-step work. It runs inside the admitted operation, so the
+    /// composer already shows the turn as busy while the on-device model
+    /// answers. The note goes before the date note so the date stays last,
+    /// where `CurrentDatePromptStamp` puts it. Codex never reaches this
+    /// path; steering batches go through `deliverSteering` and are never
+    /// advised.
+    private func advisedPrompt(_ stamped: String, unstamped: String) async -> String {
+        await TaskListAdvicePrompts.advisedPrompt(
+            stamped: stamped,
+            unstamped: unstamped,
+            enabled: modelRuntime.agentTuning.agent.suggestsTaskList,
+            advisor: taskListAdvisor
+        )
     }
 
     /// Runs one native continuation for a claimed steering batch. The batch is
