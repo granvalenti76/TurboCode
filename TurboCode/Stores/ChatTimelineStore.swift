@@ -345,6 +345,15 @@ final class ChatTimelineStore {
         insertBeforeActivePlaceholderOrAppend(block)
     }
 
+    /// Keeps a finished thinking segment as its own block before the open
+    /// reply. Real turns attach reasoning in `finalizeResponse`; the demo
+    /// player needs it standalone because it interleaves thinking and tools.
+    func presentReasoning(_ text: String, model: String) {
+        insertBeforeActivePlaceholderOrAppend(
+            ChatBlock(kind: .reasoning, text: text, model: model)
+        )
+    }
+
     func updateGitCommit(id: String, receipt: GitCommitBlock) {
         guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
         blocks[index].gitCommit = receipt

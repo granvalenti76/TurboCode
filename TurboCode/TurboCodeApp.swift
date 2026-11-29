@@ -135,6 +135,21 @@ struct TurboCodeApp: App {
                     openWindow(id: "llama-statistics")
                 }
 
+                // Scripted sessions for marketing recordings: each opens a new
+                // chat and replays a full coding story at a fixed pace, with no
+                // model or tool behind it. Stop in the composer ends a replay.
+                Menu("Demo Sessions") {
+                    ForEach(DemoScriptLibrary.all) { script in
+                        Button(script.title) {
+                            Task { await chatStore.playDemoSession(script) }
+                        }
+                        // Studio demos preview a file from the session outbox,
+                        // which exists only once Studio is activated.
+                        .disabled(script.domain == .cowork && !chatStore.canPlayStudioDemo)
+                    }
+                }
+                .disabled(chatStore.busy)
+
                 if let benchmarkStatus = chatStore.benchmarkStatus {
                     Divider()
                     Button(benchmarkStatus) {}
