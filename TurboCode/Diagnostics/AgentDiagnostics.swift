@@ -969,8 +969,11 @@ actor AgentDiagnosticsRecorder {
         // Text fallback for paths that keep only a message, such as delegated
         // workers and `TurnFailure`. A live `ToolCallError` is matched by type
         // in `recordFailure` before this runs.
+        // The second form is the corrective output ArgumentGuardedTool returns
+        // in place of ending the turn (ToolArgumentDiagnosis.modelGuidance).
         if lower.contains("failed to parse generated content")
-            || lower.contains("parsingerror") {
+            || lower.contains("parsingerror")
+            || (lower.contains("the arguments of `") && lower.contains("` again")) {
             return .argumentParsing
         }
         if lower.contains("benchmark verification failed") {
