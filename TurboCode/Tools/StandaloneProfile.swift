@@ -42,6 +42,10 @@ nonisolated struct StandaloneProfile: LanguageModelSession.DynamicProfile {
         }
     }
 
+    /// Every tool registered here goes through `ArgumentGuardedTool`, so a
+    /// call with a missing or mistyped field gets a corrective output instead
+    /// of ending the turn. The framework's own `Skills` activation tools are
+    /// not ours to wrap.
     private var configuredProfile: some LanguageModelSession.DynamicProfile {
         LanguageModelSession.Profile {
             Instructions(instructions)
@@ -70,7 +74,7 @@ nonisolated struct StandaloneProfile: LanguageModelSession.DynamicProfile {
                 // Dynamic profiles are capability boundaries. Register the
                 // resolved instances directly so no implicit capability can
                 // appear outside the user's selection.
-                supplementalTools
+                ArgumentGuard.guarding(supplementalTools)
             } else {
                 if !workspaceRoot.isEmpty {
                     // Tool policy lives in ModelSessionFactory's single
@@ -81,7 +85,7 @@ nonisolated struct StandaloneProfile: LanguageModelSession.DynamicProfile {
                         ReadFileTool(
                             workspaceRoot: workspaceRoot,
                             executionPolicy: executionPolicy
-                        )
+                        ).guardingArguments()
                     }
                     if toolPlan.contains(.git) {
                         GitTool(
@@ -89,17 +93,18 @@ nonisolated struct StandaloneProfile: LanguageModelSession.DynamicProfile {
                             policy: gitPolicy,
                             executionPolicy: executionPolicy,
                             receiptRegistry: toolReceiptRegistry
-                        )
+                        ).guardingArguments()
                     }
                     if toolPlan.contains(.bash) {
                         BashTool(workspaceRoot: workspaceRoot, executionPolicy: executionPolicy)
+                            .guardingArguments()
                     }
                     if toolPlan.contains(.swiftPackageManager) {
                         SwiftPackageManagerTool(
                             workspaceRoot: workspaceRoot,
                             executionPolicy: executionPolicy,
                             receiptRegistry: toolReceiptRegistry
-                        )
+                        ).guardingArguments()
                     }
                     if toolPlan.contains(.searchWorkspace) {
                         // Ripgrep is a default exploration primitive and stays
@@ -107,7 +112,7 @@ nonisolated struct StandaloneProfile: LanguageModelSession.DynamicProfile {
                         RipgrepTool(
                             workspaceRoot: workspaceRoot,
                             executionPolicy: executionPolicy
-                        )
+                        ).guardingArguments()
                     }
                     if toolPlan.contains(.fileSystem) {
                         // Profiles authorize tools directly. Skills remain
@@ -115,19 +120,19 @@ nonisolated struct StandaloneProfile: LanguageModelSession.DynamicProfile {
                         FileSystemTool(
                             workspaceRoot: workspaceRoot,
                             receiptRegistry: toolReceiptRegistry
-                        )
+                        ).guardingArguments()
                     }
                     if toolPlan.contains(.editFile) {
                         EditFileTool(
                             workspaceRoot: workspaceRoot,
                             receiptRegistry: toolReceiptRegistry
-                        )
+                        ).guardingArguments()
                     }
                 }
                 if toolPlan.contains(.loadSkill) {
-                    LoadSkillTool(skills: diskSkills)
+                    LoadSkillTool(skills: diskSkills).guardingArguments()
                 }
-                supplementalTools
+                ArgumentGuard.guarding(supplementalTools)
             }
         }
         .model(model)

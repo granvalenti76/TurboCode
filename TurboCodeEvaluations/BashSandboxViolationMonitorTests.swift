@@ -39,6 +39,33 @@ struct BashSandboxViolationMonitorTests {
         ])
     }
 
+    @Test("Parser skips the log stream banner but not other plain text")
+    func parserSkipsOnlyTheLogStreamBanner() throws {
+        let tag = "TEST_BASH_TAG"
+        // Captured from `log stream --style ndjson` on macOS 27.2.
+        let banner = Data(#"Filtering the log data using "(senderImagePath == "/System/Library/Extensions/Sandbox.kext/Contents/MacOS/Sandbox" AND composedMessage CONTAINS[c] "TEST_BASH_TAG") AND type == 1024""#.utf8)
+        let event = try logRecord(
+            senderImagePath: BashSandboxLogParser.sandboxSenderImagePath,
+            processImagePath: "/kernel",
+            message: "Sandbox: zsh(42) deny(1) file-read-metadata /private/tmp\n\(tag)"
+        )
+
+        var clean = BashSandboxLogParser()
+        clean.append(banner + Data([0x0A]) + event + Data([0x0A]), tag: tag)
+        clean.finish(tag: tag)
+
+        #expect(clean.problems.isEmpty)
+        #expect(clean.violations == [
+            BashSandboxViolation(operation: "file-read-metadata", path: "/private/tmp")
+        ])
+
+        var unexpected = BashSandboxLogParser()
+        unexpected.append(Data("log: some other failure\n".utf8), tag: tag)
+        unexpected.finish(tag: tag)
+
+        #expect(unexpected.problems == ["A sandbox log record could not be decoded."])
+    }
+
     @Test("Parser ignores the device nodes every command opens")
     func parserDropsBenignDeviceDenials() throws {
         let tag = "TEST_BASH_TAG"

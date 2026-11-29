@@ -47,7 +47,16 @@ nonisolated final class NativeResponseRunner: NativeResponseRunning, Sendable {
         case completed(content: String, reasoning: String)
         case repetitiveOutput(partialContent: String, reasoning: String)
         case cancelled(partialContent: String, reasoning: String)
-        case failed(message: String, partialContent: String, reasoning: String)
+        /// `endedByToolCall` is true when FoundationModels ended the turn with
+        /// a `ToolCallError` (the tool threw, or its arguments could not be
+        /// decoded). The request itself reached the model, so the caller may
+        /// keep the turn in history; provider failures stay false.
+        case failed(
+            message: String,
+            partialContent: String,
+            reasoning: String,
+            endedByToolCall: Bool = false
+        )
     }
 
     struct Events: Sendable {
@@ -131,7 +140,7 @@ nonisolated final class NativeResponseRunner: NativeResponseRunning, Sendable {
             case completed
             case repetitiveOutput
             case cancelled
-            case failed(String)
+            case failed(String, endedByToolCall: Bool)
         }
 
         var outcome: AgentRunOutcome = .success
@@ -253,7 +262,10 @@ nonisolated final class NativeResponseRunner: NativeResponseRunning, Sendable {
         } catch {
             outcome = .failed
             recordedError = error
-            disposition = .failed(ToolFailureMessage.describe(error))
+            disposition = .failed(
+                ToolFailureMessage.describe(error),
+                endedByToolCall: error is LanguageModelSession.ToolCallError
+            )
         }
 
         // A cancelled or failed stream may not yield a final Foundation Models
@@ -277,11 +289,12 @@ nonisolated final class NativeResponseRunner: NativeResponseRunning, Sendable {
             .repetitiveOutput(partialContent: content, reasoning: reasoning)
         case .cancelled:
             .cancelled(partialContent: content, reasoning: reasoning)
-        case .failed(let message):
+        case .failed(let message, let endedByToolCall):
             .failed(
                 message: message,
                 partialContent: content,
-                reasoning: reasoning
+                reasoning: reasoning,
+                endedByToolCall: endedByToolCall
             )
         }
 
@@ -386,6 +399,14 @@ nonisolated enum ToolFailureMessage {
         return "The \(toolError.tool.name) tool failed: "
             + toolError.underlyingError.localizedDescription
     }
+}
+
+extension TurnFailure {
+    /// A native turn that FoundationModels ended with a `ToolCallError`. The
+    /// response coordinator keeps such a turn in history, unlike a provider
+    /// failure, because the request reached the model and the user's message
+    /// must survive into the next turn.
+    nonisolated static let nativeToolCallCode = "native.toolCall"
 }
 
 /// Lifecycle of the streamed tool calls of one native model request.
@@ -684,12 +705,17 @@ actor NativeBackendSession: BackendSession {
                 reasoningText: reasoning,
                 outcome: .cancelled(reason: "The turn was interrupted.")
             )
-        case .failed(let message, let content, let reasoning):
+        case .failed(let message, let content, let reasoning, let endedByToolCall):
             return BackendSessionResult(
                 assistantText: content,
                 reasoningText: reasoning,
                 outcome: .failed(
-                    TurnFailure(code: "native.provider", message: message)
+                    TurnFailure(
+                        code: endedByToolCall
+                            ? TurnFailure.nativeToolCallCode
+                            : "native.provider",
+                        message: message
+                    )
                 )
             )
         }

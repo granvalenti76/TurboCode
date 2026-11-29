@@ -261,6 +261,73 @@ struct AgentEndToEndScenarioTests {
         #expect(timeline.blocks[2].text == "A partial answer")
     }
 
+    @Test("A turn ended by a tool call failure keeps the request in history")
+    func toolCallFailureKeepsRequestInHistory() async {
+        let timeline = ChatTimelineStore()
+        let response = makeResponseCoordinator(
+            timeline: timeline,
+            activity: AgentActivityStore()
+        ) {
+            .failed(
+                message: "The task_list tool failed: Failed to parse generated content.",
+                partialContent: "",
+                reasoning: "I will show the steps first.",
+                endedByToolCall: true
+            )
+        }
+
+        let result = await response.performNative(
+            displayText: "Use SwiftPM and add a sidebar",
+            promptText: "Use SwiftPM and add a sidebar",
+            visibleInTimeline: true,
+            turnID: TurnID(rawValue: "turn-tool-failure"),
+            blocks: [],
+            backend: .llamaServer,
+            mode: .standalone,
+            workspaceKind: "none",
+            workspaceRoot: "",
+            modelName: "Scenario Model"
+        )
+
+        #expect(result.errorMessage?.contains("task_list") == true)
+        #expect(result.interruptedNativeTurn?.prompt == "Use SwiftPM and add a sidebar")
+        #expect(result.interruptedNativeTurn?.reasoning == "I will show the steps first.")
+        #expect(result.interruptedNativeTurn?.assistantText
+            == "Error: The task_list tool failed: Failed to parse generated content.")
+        #expect(timeline.blocks.last?.text.hasPrefix("Error:") == true)
+    }
+
+    @Test("A provider failure is not replayed into history")
+    func providerFailureIsNotReplayed() async {
+        let timeline = ChatTimelineStore()
+        let response = makeResponseCoordinator(
+            timeline: timeline,
+            activity: AgentActivityStore()
+        ) {
+            .failed(
+                message: "The context window was exceeded.",
+                partialContent: "",
+                reasoning: ""
+            )
+        }
+
+        let result = await response.performNative(
+            displayText: "Original request",
+            promptText: "Original request",
+            visibleInTimeline: true,
+            turnID: TurnID(rawValue: "turn-provider-failure"),
+            blocks: [],
+            backend: .llamaServer,
+            mode: .standalone,
+            workspaceKind: "none",
+            workspaceRoot: "",
+            modelName: "Scenario Model"
+        )
+
+        #expect(result.errorMessage == "The context window was exceeded.")
+        #expect(result.interruptedNativeTurn == nil)
+    }
+
     private func makeInvoker(
         worker: any AgentTaskWorkerExecuting,
         verifier: any AgentTaskVerificationRunning,

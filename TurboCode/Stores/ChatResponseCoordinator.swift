@@ -780,9 +780,26 @@ final class ChatResponseCoordinator {
                     model: modelName
                 )
             )
+            // FoundationModels rolls the session transcript back when a tool
+            // call ends the turn, which dropped the user's message: "continue"
+            // then reached a model with no memory of the request. Such a turn
+            // is staged like a cancelled one; the failed call itself has no
+            // output and is discarded by the reconciliation. The visible error
+            // becomes the assistant entry so roles still alternate and the
+            // model can see its previous attempt stopped. Provider failures
+            // (network, context overflow) are not restored, since replaying
+            // the prompt could repeat them.
+            let interrupted = failure.code == TurnFailure.nativeToolCallCode
+                ? InterruptedNativeTurn(
+                    prompt: modelPrompt,
+                    reasoning: backendResult.reasoningText,
+                    assistantText: "Error: \(message)"
+                )
+                : nil
             result = Result(
                 errorMessage: message,
-                touchedConversation: false
+                touchedConversation: false,
+                interruptedNativeTurn: interrupted
             )
             await finishTurn(
                 .failed(TurnFailure(code: "provider.request", message: message)),

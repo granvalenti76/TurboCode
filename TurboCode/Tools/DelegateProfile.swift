@@ -17,7 +17,9 @@ struct DelegateProfile: LanguageModelSession.DynamicProfile {
     var body: some LanguageModelSession.DynamicProfile {
         LanguageModelSession.Profile {
             Instructions(instructions)
-            tools
+            // A call the model shapes wrongly gets a corrective output
+            // instead of ending the turn; see ArgumentGuardedTool.
+            ArgumentGuard.guarding(tools)
         }
         .model(model)
         .temperature(temperature)
