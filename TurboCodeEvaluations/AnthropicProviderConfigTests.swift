@@ -57,9 +57,23 @@ struct AnthropicProviderConfigTests {
         #expect(local.repositoryMap == .compact)
     }
 
-    @Test("No built-in Anthropic record is added before its client exists")
-    func noBuiltInAnthropicRecordYet() {
-        #expect(!RemoteModelConfig.defaults.contains { $0.provider == .anthropic })
+    @Test("The built-in Anthropic record uses Haiku with its Keychain account")
+    func builtInAnthropicRecord() throws {
+        let record = try #require(RemoteModelConfig.defaults.first { $0.provider == .anthropic })
+        #expect(record.id == "anthropic")
+        #expect(record.modelName == "claude-haiku-5-5")
+        #expect(record.reasoningTransport == .anthropicThinking)
+        #expect(record.credential == SettingsStore.anthropicCredentialAccount)
+    }
+
+    @Test("A record without a transport decodes to Anthropic thinking")
+    func anthropicTransportDefault() throws {
+        let json = """
+        {"id": "anthropic", "name": "Claude", "url": "https://api.anthropic.com",
+         "modelName": "example-model", "provider": "anthropic"}
+        """
+        let model = try JSONDecoder().decode(RemoteModelConfig.self, from: Data(json.utf8))
+        #expect(model.reasoningTransport == .anthropicThinking)
     }
 
     @Test("The Providers pane is found by searching for Anthropic")

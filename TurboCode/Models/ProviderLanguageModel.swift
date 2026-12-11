@@ -66,11 +66,21 @@ struct ProviderLanguageModel: LanguageModel {
             guard let url = URL(string: configuration.model.url) else {
                 throw ProviderModelError.invalidURL(configuration.model.url)
             }
-            // The Chat Completions client below would send an Anthropic key as
-            // a Bearer token to an endpoint that does not speak that wire
-            // format. Fail clearly until the Messages API client exists.
-            guard configuration.model.provider != .anthropic else {
-                throw ProviderModelError.unsupportedProvider("Anthropic")
+            // Anthropic speaks the Messages API, not Chat Completions, and
+            // authenticates with `x-api-key` instead of a Bearer token.
+            if configuration.model.provider == .anthropic {
+                guard let apiKey = configuration.credential.flatMap(CredentialStore.value(for:)),
+                      !apiKey.isEmpty else {
+                    throw ProviderModelError.missingCredential("Anthropic")
+                }
+                try await AnthropicMessagesClient(
+                    modelName: configuration.model.modelName,
+                    baseURL: configuration.model.url,
+                    apiKey: apiKey,
+                    sessionConfiguration: ModelRequestTransport.sessionConfiguration(),
+                    reasoningStreamRelay: model.reasoningStreamRelay
+                ).respond(to: request, streamingInto: channel)
+                return
             }
 
             var headers: [String: String] = [:]
@@ -156,12 +166,12 @@ nonisolated enum ModelRequestTransport {
 
 private enum ProviderModelError: LocalizedError {
     case invalidURL(String)
-    case unsupportedProvider(String)
+    case missingCredential(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidURL(let value): "Invalid model URL: \(value)"
-        case .unsupportedProvider(let name): "\(name) models are not supported yet."
+        case .missingCredential(let name): "No \(name) API key is stored. Add it in Settings > Providers."
         }
     }
 }

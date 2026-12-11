@@ -144,6 +144,8 @@
 		B0000000000000000000009a /* TurboCodeACP/ACPMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000009a /* TurboCodeACP/ACPMain.swift */; };
 		B0000000000000000000009b /* TurboCode/Services/RuntimeContextHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000009b /* TurboCode/Services/RuntimeContextHandoff.swift */; };
 		B0000000000000000000009c /* TurboCode/Stores/CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000009c /* TurboCode/Stores/CredentialStore.swift */; };
+		B00000000000000000000101 /* TurboCode/Services/Anthropic/AnthropicMessagesClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000101 /* TurboCode/Services/Anthropic/AnthropicMessagesClient.swift */; };
+		B00000000000000000000100 /* TurboCode/Services/Anthropic/AnthropicModelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000100 /* TurboCode/Services/Anthropic/AnthropicModelCatalog.swift */; };
 		B0000000000000000000009d /* TurboCode/Stores/ApprovalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000009d /* TurboCode/Stores/ApprovalStore.swift */; };
 		B0000000000000000000009e /* TurboCode/ViewModels/GitDiffViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000009e /* TurboCode/ViewModels/GitDiffViewModel.swift */; };
 		B0000000000000000000009f /* TurboCode/Diagnostics/AgentBenchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000009f /* TurboCode/Diagnostics/AgentBenchmark.swift */; };
@@ -342,6 +344,8 @@
 		A0000000000000000000009a /* TurboCodeACP/ACPMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCodeACP/ACPMain.swift; sourceTree = "<group>"; };
 		A0000000000000000000009b /* TurboCode/Services/RuntimeContextHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/RuntimeContextHandoff.swift; sourceTree = "<group>"; };
 		A0000000000000000000009c /* TurboCode/Stores/CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Stores/CredentialStore.swift; sourceTree = "<group>"; };
+		A00000000000000000000101 /* TurboCode/Services/Anthropic/AnthropicMessagesClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/Anthropic/AnthropicMessagesClient.swift; sourceTree = "<group>"; };
+		A00000000000000000000100 /* TurboCode/Services/Anthropic/AnthropicModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/Anthropic/AnthropicModelCatalog.swift; sourceTree = "<group>"; };
 		A0000000000000000000009d /* TurboCode/Stores/ApprovalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Stores/ApprovalStore.swift; sourceTree = "<group>"; };
 		A0000000000000000000009e /* TurboCode/ViewModels/GitDiffViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/ViewModels/GitDiffViewModel.swift; sourceTree = "<group>"; };
 		A0000000000000000000009f /* TurboCode/Diagnostics/AgentBenchmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Diagnostics/AgentBenchmark.swift; sourceTree = "<group>"; };
@@ -596,6 +600,8 @@
 				A00000000000000000000099 /* TurboCode/TurboCodeCore/Runtime/SteeringState.swift */,
 				A0000000000000000000009b /* TurboCode/Services/RuntimeContextHandoff.swift */,
 				A0000000000000000000009c /* TurboCode/Stores/CredentialStore.swift */,
+				A00000000000000000000101 /* TurboCode/Services/Anthropic/AnthropicMessagesClient.swift */,
+				A00000000000000000000100 /* TurboCode/Services/Anthropic/AnthropicModelCatalog.swift */,
 				A0000000000000000000009d /* TurboCode/Stores/ApprovalStore.swift */,
 				A0000000000000000000009e /* TurboCode/ViewModels/GitDiffViewModel.swift */,
 				A0000000000000000000009f /* TurboCode/Diagnostics/AgentBenchmark.swift */,
@@ -918,6 +924,8 @@
 				B00000000000000000000099 /* TurboCode/TurboCodeCore/Runtime/SteeringState.swift in Sources */,
 				B0000000000000000000009b /* TurboCode/Services/RuntimeContextHandoff.swift in Sources */,
 				B0000000000000000000009c /* TurboCode/Stores/CredentialStore.swift in Sources */,
+				B00000000000000000000101 /* TurboCode/Services/Anthropic/AnthropicMessagesClient.swift in Sources */,
+				B00000000000000000000100 /* TurboCode/Services/Anthropic/AnthropicModelCatalog.swift in Sources */,
 				B0000000000000000000009d /* TurboCode/Stores/ApprovalStore.swift in Sources */,
 				B0000000000000000000009e /* TurboCode/ViewModels/GitDiffViewModel.swift in Sources */,
 				B0000000000000000000009f /* TurboCode/Diagnostics/AgentBenchmark.swift in Sources */,

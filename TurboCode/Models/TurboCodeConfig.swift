@@ -282,6 +282,10 @@ public final class TurboCodeConfig {
       reference `"credential": "deepseek"`.
     - If DeepSeek is disabled in the model menu, ask the user to verify that the
       key has been entered in Provider Settings.
+    - Anthropic works the same way: **TurboCode > Settings > Providers >
+      Anthropic** stores the key in the Keychain under `"credential":
+      "anthropic"`. Once a key is saved, **Anthropic model** in the same pane
+      lists the models the key can use and writes the choice to `models.json`.
     """
 
     private static let contextPolicySkillMarker =
@@ -299,8 +303,10 @@ public final class TurboCodeConfig {
 
     DeepSeek thinking is a transport-level exception because its API requires
     complete reasoning and tool-call turns to be sent back in later requests.
-    TurboCode preserves and normalizes those wire messages only for DeepSeek; this
-    exception must not weaken completed-tool-call dropping for other models.
+    Anthropic is the second exception: its signed thinking blocks are
+    invalidated when earlier turns change, so its history stays append-only.
+    These exceptions must not weaken completed-tool-call dropping for other
+    models.
     """
 
     private static let productScopeSkillMarker =
@@ -687,7 +693,16 @@ nonisolated public enum RemoteModelRole: String, Codable, Hashable, Sendable {
 nonisolated public enum RemoteReasoningTransport: String, Codable, Hashable, Sendable {
     case contextOptions
     case deepseekThinking
+    /// Signed thinking blocks on Anthropic's Messages API. Like DeepSeek's,
+    /// they must be replayed unchanged, so the history stays append-only.
+    case anthropicThinking
     case none
+
+    /// Transports whose providers reject a history with completed tool
+    /// exchanges removed, so sessions must keep every earlier turn intact.
+    var requiresCompleteHistory: Bool {
+        self == .deepseekThinking || self == .anthropicThinking
+    }
 }
 
 /// Declares which side owns reasoning intensity for an OpenAI-compatible
@@ -949,7 +964,7 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
         role = try values.decodeIfPresent(RemoteModelRole.self, forKey: .role)
             ?? (id == "apple-pcc" ? .pcc : (provider.isHosted ? .premium : .local))
         reasoningTransport = try values.decodeIfPresent(RemoteReasoningTransport.self, forKey: .reasoningTransport)
-            ?? (provider == .deepseek ? .deepseekThinking : (role == .pcc ? .none : .contextOptions))
+            ?? Self.defaultReasoningTransport(for: provider, role: role)
         reasoningConfiguration = try values.decodeIfPresent(
             RemoteReasoningConfiguration.self,
             forKey: .reasoningConfiguration
@@ -967,6 +982,17 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
         ) ?? (provider.isHosted ? .enhanced : .compact)
         credential = try values.decodeIfPresent(String.self, forKey: .credential)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
+
+    static func defaultReasoningTransport(
+        for provider: RemoteModelProvider,
+        role: RemoteModelRole
+    ) -> RemoteReasoningTransport {
+        switch provider {
+        case .deepseek: .deepseekThinking
+        case .anthropic: .anthropicThinking
+        case .openAICompatible: role == .pcc ? .none : .contextOptions
+        }
     }
 
     /// Window assumed when a record omits `contextWindowTokens`. Anthropic
@@ -1002,6 +1028,25 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
             contextWindowTokens: 128_000,
             repositoryMap: .enhanced,
             credential: "deepseek"
+        ),
+        // The model can be changed from Settings > Providers, which lists the
+        // account's catalog; the window stays below what the model accepts
+        // for the reason given at `defaultContextWindowTokens`.
+        RemoteModelConfig(
+            id: "anthropic",
+            name: "Claude Haiku 5.5",
+            url: "https://api.anthropic.com",
+            modelName: "claude-haiku-5-5",
+            temperature: 0.6,
+            provider: .anthropic,
+            role: .premium,
+            reasoningTransport: .anthropicThinking,
+            supportsGuidedGeneration: false,
+            contextWindowTokens: defaultContextWindowTokens(for: .anthropic),
+            repositoryMap: .enhanced,
+            // Same account as `SettingsStore.anthropicCredentialAccount`; this
+            // file also builds into targets without the settings store.
+            credential: "anthropic"
         )
     ]
 

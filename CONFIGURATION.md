@@ -27,7 +27,8 @@ layout and opens a setup sheet instead of writing a default model catalog:
    shown but does not block setup.
 
 **Create and Start** writes `models.json` with the chosen server as the `llama`
-entry and the built-in DeepSeek entry, which stays unused until a key is added.
+entry and the built-in DeepSeek and Anthropic entries, which stay unused until
+a key is added.
 An existing `models.json` is never overwritten by this sheet.
 
 To start a llama-server with the recommended model and flags, see
@@ -48,6 +49,28 @@ otherwise). Its display name, temperature, reasoning control and every other
 model are kept; the display name follows the model only when the model
 changes. The file is re-read just before the write, so hand edits made while
 Settings was open are preserved.
+
+## Anthropic
+
+**Settings → Providers → Anthropic** stores the API key in the Keychain under
+the account `anthropic`; the built-in `anthropic` entry in `models.json` names
+it with `"credential": "anthropic"`. Existing catalogs gain the entry at the
+next launch, with `claude-haiku-5-5` as its model.
+
+Once a key is saved, **Anthropic model** in the same pane lists the models the
+key can use, read from Anthropic's `/v1/models`, and writes the choice into the
+entry's `modelName` and display name. The file is re-read just before the
+write. `contextWindowTokens` is not changed by the choice: it defaults to
+200,000 for Anthropic entries because autocompaction runs at a percentage of
+it, and can be raised by hand.
+
+Requests use Anthropic's Messages API with `anthropic-version: 2026-10-21`,
+not its OpenAI-compatible endpoint. On that version `temperature` and `top_p`
+are rejected, so the entry's `temperature` is not sent. Thinking runs in
+adaptive mode with summaries shown in the reasoning view. Anthropic sessions
+keep every earlier turn, completed tool exchanges included, because signed
+thinking blocks are invalidated when history changes; this also keeps the
+prompt cache prefix stable.
 
 ## Configuration Boundaries
 
