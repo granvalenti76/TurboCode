@@ -619,6 +619,27 @@ public final class TurboCodeConfig {
         return models
     }
 
+    /// Points a record at another provider model, chosen from the provider's
+    /// own catalog. Reloads before writing for the same reason as the
+    /// display-name edit. The display name follows the choice so the menu does
+    /// not keep naming the previous model; `contextWindowTokens` is left
+    /// alone because it bounds what each turn bills, which the user sets.
+    func updateRemoteModelName(
+        _ modelName: String,
+        displayName: String,
+        for id: String
+    ) throws -> [RemoteModelConfig] {
+        let loaded = try loadRemoteModels()
+        var models = loaded.isEmpty ? RemoteModelConfig.defaults : loaded
+        guard let index = models.firstIndex(where: { $0.id == id }) else {
+            throw RemoteModelDisplayNameError.unavailable
+        }
+        models[index].modelName = modelName
+        models[index].name = displayName
+        try saveRemoteModels(models)
+        return models
+    }
+
     private func migrateRemoteModels() throws {
         var models: [RemoteModelConfig]
         if FileManager.default.fileExists(atPath: modelsURL.path) {

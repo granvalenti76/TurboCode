@@ -585,6 +585,9 @@ struct ProviderSettingsView: View {
                 key: s.anthropicAPIKey,
                 configured: settings.anthropicCredentialConfigured || !settings.anthropicAPIKey.isEmpty
             )
+            if settings.anthropicCredentialConfigured, settings.anthropicModelRecord != nil {
+                AnthropicModelPickerSection()
+            }
             // A Keychain failure belongs to the last field edited; one row
             // after both sections avoids repeating it under each provider.
             if let error = settings.credentialError {
@@ -595,6 +598,14 @@ struct ProviderSettingsView: View {
         .formStyle(.grouped)
         .task {
             settings.loadProviderCredentialsForSettings()
+        }
+        .task(id: settings.anthropicAPIKey) {
+            // Runs when the pane opens and after the Anthropic key changes,
+            // debounced like the reload below so a half-typed key is never
+            // sent to the API.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await settings.refreshAnthropicModels()
         }
         .task(id: [settings.deepseekAPIKey, settings.anthropicAPIKey]) {
             // Key entry mutates on every keystroke. Debouncing keeps provider
@@ -623,6 +634,64 @@ struct ProviderSettingsView: View {
                 systemImage: configured ? "checkmark.circle" : "key.slash"
             )
             .foregroundStyle(configured ? Color.green : Color.secondary)
+        }
+    }
+}
+
+/// Chooses which Anthropic model the `anthropic` record of `models.json`
+/// uses, from the account's own catalog. Shown only once a key is stored and
+/// the record exists; the record itself is never created here.
+private struct AnthropicModelPickerSection: View {
+    @Environment(SettingsStore.self) private var settings
+    @Environment(ChatStore.self) private var chatStore
+    @State private var selectionError: String?
+
+    var body: some View {
+        let current = settings.anthropicModelRecord?.modelName ?? ""
+        Section("Anthropic model") {
+            HStack {
+                Picker("Model", selection: Binding(
+                    get: { current },
+                    set: { select($0) }
+                )) {
+                    // A saved model missing from the catalog stays visible,
+                    // so a retired or mistyped name is not silently replaced.
+                    if !settings.anthropicModels.contains(where: { $0.id == current }) {
+                        Text(settings.anthropicModels.isEmpty ? current : "\(current) (unavailable)")
+                            .tag(current)
+                    }
+                    ForEach(settings.anthropicModels) { model in
+                        Text(model.displayName).tag(model.id)
+                    }
+                }
+                .disabled(settings.anthropicModels.isEmpty || chatStore.busy)
+
+                Button {
+                    Task { await settings.refreshAnthropicModels() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .help("Reload the models available to this API key")
+                .disabled(settings.isRefreshingAnthropicModels)
+            }
+
+            if let error = selectionError ?? settings.anthropicCatalogError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func select(_ id: String) {
+        guard id != settings.anthropicModelRecord?.modelName else { return }
+        do {
+            try settings.selectAnthropicModel(id)
+            selectionError = nil
+            Task { await chatStore.reloadRemoteModels() }
+        } catch {
+            selectionError = error.localizedDescription
         }
     }
 }

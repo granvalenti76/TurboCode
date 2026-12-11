@@ -274,6 +274,59 @@ public final class SettingsStore {
         remoteModels = try TurboCodeConfig.shared.updateRemoteModelDisplayName(name, for: id)
     }
 
+    // MARK: Anthropic model catalog
+
+    /// Models the account can use, from the last successful refresh. Kept in
+    /// memory only: `models.json` stores the chosen model, not the catalog.
+    private(set) var anthropicModels: [AnthropicModelDescriptor] = []
+    public private(set) var anthropicCatalogError: String?
+    public private(set) var isRefreshingAnthropicModels = false
+
+    /// The record the Providers picker edits. With several Anthropic records
+    /// the first one is the built-in default; the others are edited by hand.
+    public var anthropicModelRecord: RemoteModelConfig? {
+        remoteModels.first { $0.provider == .anthropic }
+    }
+
+    /// Reloads the catalog with the stored key. The secret is read here, off
+    /// the view, only because the user opened Providers or asked to refresh.
+    func refreshAnthropicModels() async {
+        guard let record = anthropicModelRecord,
+              let key = record.credential.flatMap(CredentialStore.value(for:)),
+              !key.isEmpty else {
+            anthropicModels = []
+            anthropicCatalogError = nil
+            return
+        }
+        isRefreshingAnthropicModels = true
+        defer { isRefreshingAnthropicModels = false }
+        do {
+            anthropicModels = try await AnthropicModelCatalogClient(
+                baseURL: record.url,
+                apiKey: key
+            ).fetchModels()
+            anthropicCatalogError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            anthropicCatalogError = error.localizedDescription
+        }
+    }
+
+    /// Writes the chosen model into the Anthropic record of `models.json`.
+    /// Callers reload the chat runtime afterwards, as for a key change.
+    func selectAnthropicModel(_ id: String) throws {
+        guard let record = anthropicModelRecord,
+              let model = anthropicModels.first(where: { $0.id == id }) else {
+            throw SettingsStoreError.remoteModelUnavailable
+        }
+        remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
+            model.id,
+            displayName: model.displayName,
+            for: record.id
+        )
+    }
+
     /// Points the local model at a server chosen in Settings → Providers.
     /// Reloading immediately before the atomic write preserves hand edits
     /// made to `models.json` while Settings was open; only the connection
