@@ -173,6 +173,37 @@ struct AnthropicMessagesClientTests {
         #expect(parser.terminalError == nil)
     }
 
+    @Test("The cache log splits input by billing and hashes only the stable prefix")
+    func cacheLogRecord() throws {
+        var parser = AnthropicStreamParser()
+        _ = try parser.consume(line: #"data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":900,"cache_creation_input_tokens":40,"output_tokens":1}}}"#)
+        _ = try parser.consume(line: #"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"n","input":{}}}"#)
+        _ = try parser.consume(line: #"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":30}}"#)
+
+        let record = AnthropicCacheUsageLog.record(model: "m", prefixDigest: "abc", parser: parser)
+        #expect(record["inputTokens"] as? Int == 12)
+        #expect(record["cacheReadTokens"] as? Int == 900)
+        #expect(record["cacheCreationTokens"] as? Int == 40)
+        #expect(record["outputTokens"] as? Int == 30)
+        #expect(record["toolCallCount"] as? Int == 1)
+        #expect(record["stopReason"] as? String == "tool_use")
+
+        // The digest ignores the conversation, so appending turns keeps it.
+        func body(_ prompt: String) throws -> Data {
+            try AnthropicMessagesRequest.body(
+                model: "m", maxTokens: 1,
+                entries: [
+                    .instructions(Transcript.Instructions(segments: [Self.text("Rules")], toolDefinitions: [])),
+                    .prompt(Transcript.Prompt(segments: [Self.text(prompt)])),
+                ],
+                tools: [], toolChoice: .auto
+            )
+        }
+        let first = AnthropicCacheUsageLog.prefixDigest(ofBody: try body("one"))
+        #expect(first.count == 12)
+        #expect(first == AnthropicCacheUsageLog.prefixDigest(ofBody: try body("two")))
+    }
+
     @Test("Refusals and error events end the turn with a readable error")
     func terminalStops() throws {
         var refusal = AnthropicStreamParser()

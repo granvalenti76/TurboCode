@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import FoundationModels
 import FoundationModelsUtilities
@@ -82,6 +83,11 @@ nonisolated struct AnthropicMessagesClient: Sendable {
             }
         }
         await sink.finish()
+        AnthropicCacheUsageLog.append(
+            model: modelName,
+            prefixDigest: AnthropicCacheUsageLog.prefixDigest(ofBody: body),
+            parser: parser
+        )
         if let failure = parser.terminalError { throw failure }
     }
 }
@@ -325,9 +331,14 @@ nonisolated enum AnthropicStreamEvent: Equatable, Sendable {
 /// Turns the `data:` lines of a Messages stream into transcript events.
 nonisolated struct AnthropicStreamParser {
     private var toolCalls: [Int: (id: String, name: String, sentArguments: Bool)] = [:]
-    private var inputTokens = 0
-    private var cachedInputTokens = 0
-    private var outputTokens = 0
+    /// Input billed at the full rate, read from the cache, and written to
+    /// it; the transcript gets their sum, the cache log each part.
+    private(set) var uncachedInputTokens = 0
+    private(set) var cacheReadTokens = 0
+    private(set) var cacheCreationTokens = 0
+    private(set) var outputTokens = 0
+    private(set) var stopReason: String?
+    private(set) var toolCallCount = 0
     /// Set by a stop reason or an `error` event. Read after the stream ends,
     /// so everything received before it still reaches the transcript.
     private(set) var terminalError: AnthropicMessagesError?
@@ -343,10 +354,9 @@ nonisolated struct AnthropicStreamParser {
         switch type {
         case "message_start":
             let usage = (event["message"] as? [String: Any])?["usage"] as? [String: Any] ?? [:]
-            inputTokens = (usage["input_tokens"] as? Int ?? 0)
-                + (usage["cache_read_input_tokens"] as? Int ?? 0)
-                + (usage["cache_creation_input_tokens"] as? Int ?? 0)
-            cachedInputTokens = usage["cache_read_input_tokens"] as? Int ?? 0
+            uncachedInputTokens = usage["input_tokens"] as? Int ?? 0
+            cacheReadTokens = usage["cache_read_input_tokens"] as? Int ?? 0
+            cacheCreationTokens = usage["cache_creation_input_tokens"] as? Int ?? 0
             outputTokens = usage["output_tokens"] as? Int ?? 0
             return []
 
@@ -355,6 +365,7 @@ nonisolated struct AnthropicStreamParser {
             switch block["type"] as? String {
             case "tool_use":
                 toolCalls[index] = (block["id"] as? String ?? "", block["name"] as? String ?? "", false)
+                toolCallCount += 1
             case "redacted_thinking":
                 // Encrypted reasoning arrives whole; keep it as a signature-only
                 // entry so it is replayed exactly as received.
@@ -398,9 +409,13 @@ nonisolated struct AnthropicStreamParser {
             if let usage = event["usage"] as? [String: Any], let output = usage["output_tokens"] as? Int {
                 outputTokens = output
             }
-            let stopReason = (event["delta"] as? [String: Any])?["stop_reason"] as? String
+            stopReason = (event["delta"] as? [String: Any])?["stop_reason"] as? String
             terminalError = AnthropicMessagesError(stopReason: stopReason)
-            return [.usage(input: inputTokens, cachedInput: cachedInputTokens, output: outputTokens)]
+            return [.usage(
+                input: uncachedInputTokens + cacheReadTokens + cacheCreationTokens,
+                cachedInput: cacheReadTokens,
+                output: outputTokens
+            )]
 
         case "error":
             let error = event["error"] as? [String: Any]
@@ -493,6 +508,64 @@ private actor ChannelSink {
 
     func finish() async {
         await relay?.finishToolCalls(streamID: toolCallStreamID)
+    }
+}
+
+// MARK: - Cache diagnostics
+
+/// Debug-only record of how much of each request the prompt cache served,
+/// next to DeepSeek's log in `~/.turbocode/diagnostics`.
+///
+/// Append-only history should make `cacheReadTokens` grow turn after turn.
+/// When it drops to zero, compare `prefixDigest`: it hashes the tools and
+/// system text, the part of the prefix most likely to change silently (a
+/// date in the prompt, a reordered tool list). Only token counts and a hash
+/// are written; no message text leaves the request.
+nonisolated enum AnthropicCacheUsageLog {
+    static let fileName = "anthropic-cache-usage.jsonl"
+
+    static func prefixDigest(ofBody body: Data) -> String {
+        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return "" }
+        let prefix = ["system": object["system"] ?? NSNull(), "tools": object["tools"] ?? NSNull()]
+        guard let data = try? JSONSerialization.data(withJSONObject: prefix, options: [.sortedKeys]) else { return "" }
+        return SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func record(model: String, prefixDigest: String, parser: AnthropicStreamParser) -> [String: Any] {
+        [
+            "createdAt": ISO8601DateFormatter().string(from: Date()),
+            "model": model,
+            "prefixDigest": prefixDigest,
+            "inputTokens": parser.uncachedInputTokens,
+            "cacheReadTokens": parser.cacheReadTokens,
+            "cacheCreationTokens": parser.cacheCreationTokens,
+            "outputTokens": parser.outputTokens,
+            "toolCallCount": parser.toolCallCount,
+            "stopReason": parser.stopReason ?? "",
+        ]
+    }
+
+    static func append(model: String, prefixDigest: String, parser: AnthropicStreamParser) {
+#if DEBUG
+        guard var data = try? JSONSerialization.data(
+            withJSONObject: record(model: model, prefixDigest: prefixDigest, parser: parser),
+            options: [.sortedKeys]
+        ) else { return }
+        data.append(0x0A)
+        let directory = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".turbocode/diagnostics", isDirectory: true)
+        let url = directory.appendingPathComponent(fileName)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Best-effort diagnostics: a log that cannot be written must never
+        // interrupt a model response.
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+#endif
     }
 }
 

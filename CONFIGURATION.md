@@ -81,6 +81,14 @@ keep every earlier turn, completed tool exchanges included, because signed
 thinking blocks are invalidated when history changes; this also keeps the
 prompt cache prefix stable.
 
+Debug builds append one line per Anthropic request to
+`~/.turbocode/diagnostics/anthropic-cache-usage.jsonl`: input tokens billed at
+the full rate, read from the cache and written to it, output tokens, tool
+calls, the stop reason, and `prefixDigest`, a short hash of the tools and
+system text. Only counts and the hash are written. Read tokens should grow
+from turn to turn; if they fall to zero while `prefixDigest` changes,
+something in the tools or system prompt varies between requests.
+
 ## Configuration Boundaries
 
 - `config.json` controls agent, orchestrator, execution, skill, and Git policies.
