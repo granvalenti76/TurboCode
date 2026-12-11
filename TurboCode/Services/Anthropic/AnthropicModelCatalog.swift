@@ -7,6 +7,8 @@ nonisolated enum AnthropicAPI {
     /// never forward the sampling values stored in `models.json`. The Models
     /// endpoint behaves the same on every version.
     static let version = "2026-10-21"
+    /// Beta that allows `thinking.block_binding` on Messages requests.
+    static let thinkingBindingBeta = "thinking-binding-controls-2026-08-01"
 
     /// Resolves an endpoint against the record's `url`, accepting both the
     /// bare host and a URL that already ends in `/v1`.

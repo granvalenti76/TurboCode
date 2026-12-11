@@ -80,4 +80,14 @@ struct AnthropicProviderConfigTests {
     func providersPaneMatchesAnthropic() {
         #expect(SettingsSection.providers.searchKeywords.contains("Anthropic"))
     }
+
+    @Test("An Anthropic entry always keeps complete history, whatever transport it stores")
+    func anthropicTransportIsNotConfigurable() throws {
+        let json = #"{"id":"anthropic","name":"Claude","url":"https://api.anthropic.com","modelName":"m","provider":"anthropic","reasoningTransport":"contextOptions"}"#
+        let record = try JSONDecoder().decode(RemoteModelConfig.self, from: Data(json.utf8))
+        #expect(record.reasoningTransport == .anthropicThinking)
+        #expect(!ModelHistoryPolicy.dropsCompletedToolCalls(
+            backend: .premium, reasoningTransport: record.reasoningTransport
+        ))
+    }
 }

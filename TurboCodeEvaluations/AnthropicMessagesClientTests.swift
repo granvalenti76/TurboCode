@@ -11,6 +11,13 @@ struct AnthropicMessagesClientTests {
         .text(Transcript.TextSegment(content: value))
     }
 
+    private static func isAdaptiveDroppingStaleBlocks(_ value: Any?) -> Bool {
+        guard let thinking = value as? [String: Any] else { return false }
+        return thinking["type"] as? String == "adaptive"
+            && thinking["display"] as? String == "summarized"
+            && (thinking["block_binding"] as? [String: String]) == ["prefix_mismatch_behavior": "drop_block"]
+    }
+
     private static func json(_ data: Data) throws -> [String: Any] {
         try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
@@ -38,7 +45,7 @@ struct AnthropicMessagesClientTests {
         #expect(body["stream"] as? Bool == true)
         #expect(body["temperature"] == nil)
         #expect(body["top_p"] == nil)
-        #expect(body["thinking"] as? [String: String] == ["type": "adaptive", "display": "summarized"])
+        #expect(Self.isAdaptiveDroppingStaleBlocks(body["thinking"]))
         #expect(body["cache_control"] as? [String: String] == ["type": "ephemeral"])
         #expect((body["system"] as? [[String: String]])?.first?["text"] == "Be brief.")
         // A required call goes out as `auto`: forced tool use is a 400.
@@ -57,7 +64,7 @@ struct AnthropicMessagesClientTests {
             tools: [], toolChoice: .auto, reasoning: .effort("xhigh")
         ))
         #expect(body["output_config"] as? [String: String] == ["effort": "xhigh"])
-        #expect(body["thinking"] as? [String: String] == ["type": "adaptive", "display": "summarized"])
+        #expect(Self.isAdaptiveDroppingStaleBlocks(body["thinking"]))
     }
 
     @Test("Off is sent in the model's own shape and without an effort")
@@ -202,6 +209,23 @@ struct AnthropicMessagesClientTests {
         let first = AnthropicCacheUsageLog.prefixDigest(ofBody: try body("one"))
         #expect(first.count == 12)
         #expect(first == AnthropicCacheUsageLog.prefixDigest(ofBody: try body("two")))
+    }
+
+    @Test("Tool output JSON is the same bytes live and after a restore")
+    func structuredOutputIsCanonical() throws {
+        let live = try GeneratedContent(json: #"{"text":"ok","receiptToken":"r/1"}"#)
+        let restored = try GeneratedContent(json: #"{"receiptToken":"r/1","text":"ok"}"#)
+        #expect(AnthropicMessagesRequest.canonicalJSON(live) == #"{"receiptToken":"r/1","text":"ok"}"#)
+        #expect(AnthropicMessagesRequest.canonicalJSON(live) == AnthropicMessagesRequest.canonicalJSON(restored))
+    }
+
+    @Test("Dropped thinking blocks are counted for the cache log")
+    func droppedThinkingIsCounted() throws {
+        var parser = AnthropicStreamParser()
+        _ = try parser.consume(line: #"data: {"type":"message_start","message":{"usage":{"input_tokens":1},"input_transformations":[{"type":"thinking_dropped","reason":"prefix_binding_mismatch"},{"type":"thinking_dropped","reason":"prefix_binding_mismatch"},{"type":"future_kind"}]}}"#)
+        #expect(parser.droppedThinkingBlocks == 2)
+        let record = AnthropicCacheUsageLog.record(model: "m", prefixDigest: "", parser: parser)
+        #expect(record["droppedThinkingBlocks"] as? Int == 2)
     }
 
     @Test("Refusals and error events end the turn with a readable error")

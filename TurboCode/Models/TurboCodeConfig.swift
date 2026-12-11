@@ -993,8 +993,14 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
             ?? (id == "deepseek" ? .deepseek : .openAICompatible)
         role = try values.decodeIfPresent(RemoteModelRole.self, forKey: .role)
             ?? (id == "apple-pcc" ? .pcc : (provider.isHosted ? .premium : .local))
-        reasoningTransport = try values.decodeIfPresent(RemoteReasoningTransport.self, forKey: .reasoningTransport)
-            ?? Self.defaultReasoningTransport(for: provider, role: role)
+        let storedTransport = try values.decodeIfPresent(RemoteReasoningTransport.self, forKey: .reasoningTransport)
+        // Anthropic has one transport. The field is not a choice there: it
+        // also selects the append-only history policy, and a stored
+        // `contextOptions` (an older or hand-written entry) let completed tool
+        // calls be dropped, which invalidates signed thinking on the next turn.
+        reasoningTransport = provider == .anthropic
+            ? .anthropicThinking
+            : storedTransport ?? Self.defaultReasoningTransport(for: provider, role: role)
         reasoningConfiguration = try values.decodeIfPresent(
             RemoteReasoningConfiguration.self,
             forKey: .reasoningConfiguration

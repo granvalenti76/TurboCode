@@ -62,6 +62,8 @@ nonisolated struct AnthropicMessagesClient: Sendable {
         urlRequest.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         urlRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         urlRequest.setValue(AnthropicAPI.version, forHTTPHeaderField: "anthropic-version")
+        // Lets `thinking.block_binding` be sent; see `thinking(for:)`.
+        urlRequest.setValue(AnthropicAPI.thinkingBindingBeta, forHTTPHeaderField: "anthropic-beta")
 
         let session = URLSession(configuration: sessionConfiguration)
         defer { session.finishTasksAndInvalidate() }
@@ -192,10 +194,23 @@ nonisolated enum AnthropicMessagesRequest {
     /// summaries instead of the default empty text, so the reasoning view
     /// shows progress rather than a long silent pause. The off shapes take
     /// no other field and no effort: the API rejects both.
-    static func thinking(for reasoning: AnthropicReasoning) -> [String: String] {
+    ///
+    /// A replayed thinking block is valid only while everything before it is
+    /// byte-identical to when it was produced. TurboCode keeps history
+    /// append-only, but a conversation can still change behind its blocks: a
+    /// rebuild replaces images, an older build encoded something differently.
+    /// `drop_block` makes the API drop the stale blocks (and every later one)
+    /// for that request instead of failing it, so one such change does not end
+    /// the conversation with the same 400 on every turn. It is accepted only
+    /// with adaptive thinking; the off shapes stay append-only.
+    static func thinking(for reasoning: AnthropicReasoning) -> [String: Any] {
         switch reasoning {
         case .modelDefault, .effort, .off(.unavailable):
-            ["type": "adaptive", "display": "summarized"]
+            [
+                "type": "adaptive",
+                "display": "summarized",
+                "block_binding": ["prefix_mismatch_behavior": "drop_block"],
+            ]
         case .off(let mode):
             ["type": mode.rawValue]
         }
@@ -274,7 +289,7 @@ nonisolated enum AnthropicMessagesRequest {
                 // The API rejects empty text blocks.
                 return text.content.isEmpty ? nil : ["type": "text", "text": text.content]
             case .structure(let structure):
-                return ["type": "text", "text": structure.content.jsonString]
+                return ["type": "text", "text": canonicalJSON(structure.content)]
             case .attachment(let attachment):
                 switch attachment.content {
                 case .image(let image):
@@ -299,10 +314,26 @@ nonisolated enum AnthropicMessagesRequest {
         segments.compactMap { segment -> String? in
             switch segment {
             case .text(let text): text.content
-            case .structure(let structure): structure.content.jsonString
+            case .structure(let structure): canonicalJSON(structure.content)
             default: nil
             }
         }.joined(separator: "\n")
+    }
+
+    /// Structured content (a tool's output) as JSON with sorted keys. The
+    /// live value keeps its properties in generation order, but one restored
+    /// from a saved conversation does not, so `jsonString` alone could send
+    /// different bytes for the same output after a relaunch and invalidate
+    /// every thinking block that follows it.
+    static func canonicalJSON(_ content: GeneratedContent) -> String {
+        let json = content.jsonString
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8), options: [.fragmentsAllowed]),
+              let data = try? JSONSerialization.data(
+                  withJSONObject: object,
+                  options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed]
+              ),
+              let canonical = String(data: data, encoding: .utf8) else { return json }
+        return canonical
     }
 
     private static func jpegData(_ image: CGImage) throws -> Data {
@@ -338,6 +369,9 @@ nonisolated struct AnthropicStreamParser {
     private(set) var cacheCreationTokens = 0
     private(set) var outputTokens = 0
     private(set) var stopReason: String?
+    /// Replayed thinking blocks the API dropped because the conversation
+    /// before them changed; nonzero means history was edited somewhere.
+    private(set) var droppedThinkingBlocks = 0
     private(set) var toolCallCount = 0
     /// Set by a stop reason or an `error` event. Read after the stream ends,
     /// so everything received before it still reaches the transcript.
@@ -358,6 +392,8 @@ nonisolated struct AnthropicStreamParser {
             cacheReadTokens = usage["cache_read_input_tokens"] as? Int ?? 0
             cacheCreationTokens = usage["cache_creation_input_tokens"] as? Int ?? 0
             outputTokens = usage["output_tokens"] as? Int ?? 0
+            let transformations = (event["message"] as? [String: Any])?["input_transformations"] as? [[String: Any]] ?? []
+            droppedThinkingBlocks = transformations.filter { $0["type"] as? String == "thinking_dropped" }.count
             return []
 
         case "content_block_start":
@@ -542,6 +578,7 @@ nonisolated enum AnthropicCacheUsageLog {
             "outputTokens": parser.outputTokens,
             "toolCallCount": parser.toolCallCount,
             "stopReason": parser.stopReason ?? "",
+            "droppedThinkingBlocks": parser.droppedThinkingBlocks,
         ]
     }
 
