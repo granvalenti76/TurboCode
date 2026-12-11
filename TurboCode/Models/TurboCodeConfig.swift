@@ -633,6 +633,7 @@ public final class TurboCodeConfig {
     func updateRemoteModelName(
         _ modelName: String,
         displayName: String,
+        reasoningConfiguration: RemoteReasoningConfiguration? = nil,
         for id: String
     ) throws -> [RemoteModelConfig] {
         let loaded = try loadRemoteModels()
@@ -642,6 +643,15 @@ public final class TurboCodeConfig {
         }
         models[index].modelName = modelName
         models[index].name = displayName
+        // The reasoning contract belongs to the model, so it follows the
+        // choice; the token budgets other modes use are kept as they were.
+        if let reasoningConfiguration {
+            var reasoning = models[index].reasoningConfiguration
+            reasoning.mode = reasoningConfiguration.mode
+            reasoning.serverEffortLevels = reasoningConfiguration.serverEffortLevels
+            reasoning.thinkingOffMode = reasoningConfiguration.thinkingOffMode
+            models[index].reasoningConfiguration = reasoning
+        }
         try saveRemoteModels(models)
         return models
     }
@@ -717,6 +727,18 @@ nonisolated public enum RemoteReasoningControlMode: String, Codable, Hashable, S
     case requestEffortLevel
 }
 
+/// How a request turns thinking off when the composer's Off is chosen. Only
+/// Anthropic records set it, from the capabilities `/v1/models` reports;
+/// other records leave it nil and keep their existing Off behavior.
+nonisolated public enum RemoteThinkingOffMode: String, Codable, Hashable, Sendable {
+    /// `thinking: {type: "disabled"}`.
+    case disabled
+    /// `thinking: {type: "between_tools"}`: no thinking except between tool calls.
+    case betweenTools = "between_tools"
+    /// The model cannot turn thinking off; the composer hides Off.
+    case unavailable
+}
+
 /// Per-model request budgets used only when request-level control is enabled.
 /// A nil maximum is encoded on the wire as the endpoint's unlimited sentinel.
 nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Sendable {
@@ -734,6 +756,8 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
     /// session, and it is never encoded, because `models.json` holds the
     /// endpoint's contract, not the user's current choice.
     var selectedServerLevel: String? = nil
+    /// Set only for providers whose Off needs a specific request shape.
+    public var thinkingOffMode: RemoteThinkingOffMode?
 
     public init(
         mode: RemoteReasoningControlMode = .serverManaged,
@@ -741,7 +765,8 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         mediumTokenBudget: Int = 2_048,
         highTokenBudget: Int = 8_192,
         maximumTokenBudget: Int? = nil,
-        serverEffortLevels: [String]? = nil
+        serverEffortLevels: [String]? = nil,
+        thinkingOffMode: RemoteThinkingOffMode? = nil
     ) {
         self.mode = mode
         self.lowTokenBudget = lowTokenBudget
@@ -749,7 +774,11 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         self.highTokenBudget = highTokenBudget
         self.maximumTokenBudget = maximumTokenBudget
         self.serverEffortLevels = serverEffortLevels
+        self.thinkingOffMode = thinkingOffMode
     }
+
+    /// Whether the composer may offer Off for this model.
+    var offersThinkingOff: Bool { thinkingOffMode != .unavailable }
 
     public static let serverManaged = RemoteReasoningConfiguration()
     public static let requestTokenBudget = RemoteReasoningConfiguration(
@@ -758,7 +787,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
 
     private enum CodingKeys: String, CodingKey {
         case mode, lowTokenBudget, mediumTokenBudget, highTokenBudget
-        case maximumTokenBudget, serverEffortLevels
+        case maximumTokenBudget, serverEffortLevels, thinkingOffMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -772,6 +801,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
             ?? 8_192
         maximumTokenBudget = try values.decodeIfPresent(Int.self, forKey: .maximumTokenBudget)
         serverEffortLevels = try values.decodeIfPresent([String].self, forKey: .serverEffortLevels)
+        thinkingOffMode = try values.decodeIfPresent(RemoteThinkingOffMode.self, forKey: .thinkingOffMode)
     }
 
     /// The server's own levels when this mode uses them, in its order.

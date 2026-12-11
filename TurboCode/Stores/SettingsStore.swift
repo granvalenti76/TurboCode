@@ -290,13 +290,20 @@ public final class SettingsStore {
 
     /// Reloads the catalog with the stored key. The secret is read here, off
     /// the view, only because the user opened Providers or asked to refresh.
-    func refreshAnthropicModels() async {
+    ///
+    /// When the record's model reports different reasoning capabilities than
+    /// `models.json` holds (a record written before this existed, or a model
+    /// whose levels changed), the record is brought in line, as llama-server
+    /// levels are re-read from `/props`. Returns whether `models.json` changed,
+    /// so the caller can reload the chat runtime.
+    @discardableResult
+    func refreshAnthropicModels() async -> Bool {
         guard let record = anthropicModelRecord,
               let key = record.credential.flatMap(CredentialStore.value(for:)),
               !key.isEmpty else {
             anthropicModels = []
             anthropicCatalogError = nil
-            return
+            return false
         }
         isRefreshingAnthropicModels = true
         defer { isRefreshingAnthropicModels = false }
@@ -307,9 +314,33 @@ public final class SettingsStore {
             ).fetchModels()
             anthropicCatalogError = nil
         } catch is CancellationError {
-            return
+            return false
         } catch {
             anthropicCatalogError = error.localizedDescription
+            return false
+        }
+        return syncAnthropicReasoning()
+    }
+
+    private func syncAnthropicReasoning() -> Bool {
+        guard let record = anthropicModelRecord,
+              let model = anthropicModels.first(where: { $0.id == record.modelName }) else { return false }
+        let expected = model.reasoningConfiguration
+        let current = record.reasoningConfiguration
+        guard current.mode != expected.mode
+                || current.serverEffortLevels != expected.serverEffortLevels
+                || current.thinkingOffMode != expected.thinkingOffMode else { return false }
+        do {
+            remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
+                record.modelName,
+                displayName: record.name,
+                reasoningConfiguration: expected,
+                for: record.id
+            )
+            return true
+        } catch {
+            anthropicCatalogError = error.localizedDescription
+            return false
         }
     }
 
@@ -323,6 +354,7 @@ public final class SettingsStore {
         remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
             model.id,
             displayName: model.displayName,
+            reasoningConfiguration: model.reasoningConfiguration,
             for: record.id
         )
     }

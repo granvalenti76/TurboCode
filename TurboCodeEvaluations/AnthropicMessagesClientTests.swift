@@ -49,6 +49,42 @@ struct AnthropicMessagesClientTests {
         #expect(schema["type"] as? String == "object")
     }
 
+    @Test("An effort choice is sent as output_config with adaptive thinking")
+    func effortIsSent() throws {
+        let body = try Self.json(AnthropicMessagesRequest.body(
+            model: "m", maxTokens: 1_000,
+            entries: [.prompt(Transcript.Prompt(segments: [Self.text("Hi")]))],
+            tools: [], toolChoice: .auto, reasoning: .effort("xhigh")
+        ))
+        #expect(body["output_config"] as? [String: String] == ["effort": "xhigh"])
+        #expect(body["thinking"] as? [String: String] == ["type": "adaptive", "display": "summarized"])
+    }
+
+    @Test("Off is sent in the model's own shape and without an effort")
+    func offShapes() throws {
+        for (mode, type) in [(RemoteThinkingOffMode.disabled, "disabled"), (.betweenTools, "between_tools")] {
+            let body = try Self.json(AnthropicMessagesRequest.body(
+                model: "m", maxTokens: 1_000,
+                entries: [.prompt(Transcript.Prompt(segments: [Self.text("Hi")]))],
+                tools: [], toolChoice: .auto, reasoning: .off(mode)
+            ))
+            #expect(body["thinking"] as? [String: String] == ["type": type])
+            #expect(body["output_config"] == nil)
+        }
+    }
+
+    @Test("Directives map to effort, off, or the model default")
+    func directiveMapping() {
+        #expect(AnthropicReasoning(directive: .effortLevel("low"), offMode: .disabled) == .effort("low"))
+        #expect(AnthropicReasoning(directive: .disabled, offMode: .betweenTools) == .off(.betweenTools))
+        #expect(AnthropicReasoning(directive: .effortLevel("none"), offMode: .disabled) == .off(.disabled))
+        // A model that cannot turn thinking off ignores a shared Off preference.
+        #expect(AnthropicReasoning(directive: .disabled, offMode: .unavailable) == .modelDefault)
+        #expect(AnthropicReasoning(directive: .disabled, offMode: nil) == .modelDefault)
+        #expect(AnthropicReasoning(directive: .tokenBudget(512), offMode: .disabled) == .modelDefault)
+        #expect(AnthropicReasoning(directive: nil, offMode: .disabled) == .modelDefault)
+    }
+
     @Test("Disallowed tool calling maps to tool_choice none")
     func disallowedToolChoice() {
         #expect(AnthropicMessagesRequest.toolChoice(for: .disallowed) == .none)

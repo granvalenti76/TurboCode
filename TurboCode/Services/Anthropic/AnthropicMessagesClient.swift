@@ -26,6 +26,7 @@ nonisolated struct AnthropicMessagesClient: Sendable {
     let apiKey: String
     let sessionConfiguration: URLSessionConfiguration
     let reasoningStreamRelay: ReasoningStreamRelay?
+    let reasoning: AnthropicReasoning
 
     /// Output budget when the session sets none. Streaming keeps a large
     /// value free of HTTP timeouts, and hitting the cap cuts a turn mid-thought.
@@ -49,7 +50,8 @@ nonisolated struct AnthropicMessagesClient: Sendable {
             tools: request.enabledToolDefinitions,
             toolChoice: AnthropicMessagesRequest.toolChoice(
                 for: request.generationOptions.toolCallingMode?.kind
-            )
+            ),
+            reasoning: reasoning
         )
 
         var urlRequest = URLRequest(url: url)
@@ -86,6 +88,38 @@ nonisolated struct AnthropicMessagesClient: Sendable {
 
 // MARK: - Request
 
+/// The composer's reasoning choice in Messages API terms.
+nonisolated enum AnthropicReasoning: Equatable, Sendable {
+    /// Adaptive thinking at the model's default effort.
+    case modelDefault
+    /// Adaptive thinking at `output_config.effort`, spelled as the catalog does.
+    case effort(String)
+    /// Thinking off, in the request shape the model accepts.
+    case off(RemoteThinkingOffMode)
+
+    /// Maps the shared reasoning directive onto this API. Off falls back to
+    /// the model default when the model cannot turn thinking off, so a stale
+    /// Off preference never produces a rejected request. Token budgets are a
+    /// llama-server contract and do not apply here.
+    init(directive: RemoteReasoningRequestDirective?, offMode: RemoteThinkingOffMode?) {
+        let wantsOff: Bool
+        switch directive {
+        case .effortLevel(let level) where level != RemoteReasoningConfiguration.serverLevelOff:
+            self = .effort(level)
+            return
+        case .effortLevel, .disabled:
+            wantsOff = true
+        case .tokenBudget, nil:
+            wantsOff = false
+        }
+        if wantsOff, let offMode, offMode != .unavailable {
+            self = .off(offMode)
+        } else {
+            self = .modelDefault
+        }
+    }
+}
+
 /// Builds the JSON body. Pure, so tests can check the wire shape directly.
 nonisolated enum AnthropicMessagesRequest {
     /// Prefix that marks a stored signature as a `redacted_thinking` payload,
@@ -108,7 +142,8 @@ nonisolated enum AnthropicMessagesRequest {
         maxTokens: Int,
         entries: [Transcript.Entry],
         tools: [Transcript.ToolDefinition],
-        toolChoice: ToolChoice
+        toolChoice: ToolChoice,
+        reasoning: AnthropicReasoning = .modelDefault
     ) throws -> Data {
         let (system, messages) = try conversation(from: entries)
         var body: [String: Any] = [
@@ -116,13 +151,14 @@ nonisolated enum AnthropicMessagesRequest {
             "max_tokens": maxTokens,
             "stream": true,
             "messages": messages,
-            // Summaries instead of the default empty thinking text, so the
-            // reasoning view shows progress rather than a long silent pause.
-            "thinking": ["type": "adaptive", "display": "summarized"],
+            "thinking": thinking(for: reasoning),
             // One automatic breakpoint caches the stable prefix: tools,
             // system and earlier turns, which append-only history preserves.
             "cache_control": ["type": "ephemeral"],
         ]
+        if case .effort(let level) = reasoning {
+            body["output_config"] = ["effort": level]
+        }
         if !system.isEmpty {
             body["system"] = system.map { ["type": "text", "text": $0] }
         }
@@ -144,6 +180,19 @@ nonisolated enum AnthropicMessagesRequest {
             withJSONObject: body,
             options: [.sortedKeys, .withoutEscapingSlashes]
         )
+    }
+
+    /// The `thinking` object for a reasoning choice. Adaptive thinking shows
+    /// summaries instead of the default empty text, so the reasoning view
+    /// shows progress rather than a long silent pause. The off shapes take
+    /// no other field and no effort: the API rejects both.
+    static func thinking(for reasoning: AnthropicReasoning) -> [String: String] {
+        switch reasoning {
+        case .modelDefault, .effort, .off(.unavailable):
+            ["type": "adaptive", "display": "summarized"]
+        case .off(let mode):
+            ["type": mode.rawValue]
+        }
     }
 
     /// Splits the transcript into the system text and alternating messages.

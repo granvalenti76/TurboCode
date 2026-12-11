@@ -605,7 +605,9 @@ struct ProviderSettingsView: View {
             // sent to the API.
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            await settings.refreshAnthropicModels()
+            if await settings.refreshAnthropicModels() {
+                await chatStore.reloadRemoteModels()
+            }
         }
         .task(id: [settings.deepseekAPIKey, settings.anthropicAPIKey]) {
             // Key entry mutates on every keystroke. Debouncing keeps provider
@@ -667,7 +669,11 @@ private struct AnthropicModelPickerSection: View {
                 .disabled(settings.anthropicModels.isEmpty || chatStore.busy)
 
                 Button {
-                    Task { await settings.refreshAnthropicModels() }
+                    Task {
+                        if await settings.refreshAnthropicModels() {
+                            await chatStore.reloadRemoteModels()
+                        }
+                    }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)

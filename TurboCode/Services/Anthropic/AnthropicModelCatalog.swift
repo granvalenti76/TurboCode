@@ -32,6 +32,9 @@ nonisolated struct AnthropicModelDescriptor: Decodable, Sendable, Hashable, Iden
     let effortLevels: [String]
     let supportsAdaptiveThinking: Bool
     let supportsImageInput: Bool
+    /// Keys under `capabilities.thinking.types` marked supported, such as
+    /// `adaptive`; read to decide how, or whether, Off can be sent.
+    let thinkingTypes: [String]
 
     /// The levels the API documents, in increasing order. Unknown levels a
     /// later model declares are kept after these, so they stay selectable.
@@ -52,7 +55,8 @@ nonisolated struct AnthropicModelDescriptor: Decodable, Sendable, Hashable, Iden
         maxOutputTokens: Int? = nil,
         effortLevels: [String] = [],
         supportsAdaptiveThinking: Bool = false,
-        supportsImageInput: Bool = false
+        supportsImageInput: Bool = false,
+        thinkingTypes: [String] = []
     ) {
         self.id = id
         self.displayName = displayName
@@ -61,6 +65,7 @@ nonisolated struct AnthropicModelDescriptor: Decodable, Sendable, Hashable, Iden
         self.effortLevels = effortLevels
         self.supportsAdaptiveThinking = supportsAdaptiveThinking
         self.supportsImageInput = supportsImageInput
+        self.thinkingTypes = thinkingTypes
     }
 
     init(from decoder: Decoder) throws {
@@ -75,11 +80,39 @@ nonisolated struct AnthropicModelDescriptor: Decodable, Sendable, Hashable, Iden
         let capabilities = try values.decodeIfPresent(JSONValue.self, forKey: .capabilities)
         supportsAdaptiveThinking = capabilities?["thinking"]?["types"]?["adaptive"]?.isSupported ?? false
         supportsImageInput = capabilities?["image_input"]?.isSupported ?? false
+        let types = capabilities?["thinking"]?["types"]
+        thinkingTypes = (types?.objectKeys ?? []).filter { types?[$0]?.isSupported == true }.sorted()
         let declared = capabilities?["effort"]?.objectKeys.filter {
             capabilities?["effort"]?[$0]?.isSupported == true
         } ?? []
         effortLevels = Self.knownEffortOrder.filter(declared.contains)
             + declared.filter { !Self.knownEffortOrder.contains($0) }.sorted()
+    }
+}
+
+extension AnthropicModelDescriptor {
+    /// The reasoning contract a record of this model gets in `models.json`.
+    ///
+    /// Effort levels go through the same `requestEffortLevel` path that
+    /// llama-server's `/props` levels use, so the composer lists them as the
+    /// API spells them. Off is offered only when the catalog says how to send
+    /// it; a model that reports neither type keeps Off hidden rather than
+    /// risking a rejected request.
+    var reasoningConfiguration: RemoteReasoningConfiguration {
+        let offMode: RemoteThinkingOffMode =
+            thinkingTypes.contains("disabled") ? .disabled
+            : thinkingTypes.contains(RemoteThinkingOffMode.betweenTools.rawValue) ? .betweenTools
+            : .unavailable
+        // `validated()` requires a product-mapped level in this mode; a model
+        // without one (no effort control) stays server-managed.
+        let levels = RemoteReasoningConfiguration(
+            mode: .requestEffortLevel,
+            serverEffortLevels: effortLevels,
+            thinkingOffMode: offMode
+        )
+        return levels.supportedEfforts.isEmpty
+            ? RemoteReasoningConfiguration(thinkingOffMode: offMode)
+            : levels
     }
 }
 

@@ -36,6 +36,44 @@ struct AnthropicModelCatalogTests {
         #expect(model.supportsImageInput)
     }
 
+    @Test("Catalog capabilities become the record's reasoning contract")
+    func reasoningContractFromCapabilities() throws {
+        let model = try JSONDecoder().decode(AnthropicModelDescriptor.self, from: Data(Self.modelJSON.utf8))
+        #expect(model.thinkingTypes == ["adaptive"])
+
+        let configuration = model.reasoningConfiguration
+        #expect(configuration.mode == .requestEffortLevel)
+        #expect(configuration.declaredServerLevels == ["low", "medium", "high", "max", "ultra"])
+        // Neither off type is reported, so Off stays hidden.
+        #expect(configuration.thinkingOffMode == .unavailable)
+        #expect(!configuration.offersThinkingOff)
+        #expect(throws: Never.self) { try configuration.validated() }
+
+        let disabling = AnthropicModelDescriptor(
+            id: "d", displayName: "D", effortLevels: ["low", "high"], thinkingTypes: ["adaptive", "disabled"]
+        )
+        #expect(disabling.reasoningConfiguration.thinkingOffMode == .disabled)
+        let betweenTools = AnthropicModelDescriptor(
+            id: "b", displayName: "B", effortLevels: ["low"], thinkingTypes: ["adaptive", "between_tools"]
+        )
+        #expect(betweenTools.reasoningConfiguration.thinkingOffMode == .betweenTools)
+        let noEffort = AnthropicModelDescriptor(id: "n", displayName: "N")
+        #expect(noEffort.reasoningConfiguration.mode == .serverManaged)
+    }
+
+    @Test("The off mode survives models.json and shared levels keep product names")
+    func offModePersistsAndLevelsReadWell() throws {
+        let configuration = RemoteReasoningConfiguration(
+            mode: .requestEffortLevel, serverEffortLevels: ["low", "xhigh"], thinkingOffMode: .betweenTools
+        )
+        let restored = try JSONDecoder().decode(
+            RemoteReasoningConfiguration.self, from: JSONEncoder().encode(configuration)
+        )
+        #expect(restored.thinkingOffMode == .betweenTools)
+        #expect(ComposerProfileMenu.displayName(forServerLevel: "xhigh") == "X-High")
+        #expect(ComposerProfileMenu.displayName(forServerLevel: "max") == "Max")
+    }
+
     @Test("A model without capabilities decodes as supporting nothing")
     func missingCapabilitiesReadAsUnsupported() throws {
         let model = try JSONDecoder().decode(
@@ -107,7 +145,12 @@ struct AnthropicModelCatalogTests {
         )
         try config.saveRemoteModels([RemoteModelConfig.fallbackLlama, record])
 
-        let updated = try config.updateRemoteModelName("example-a", displayName: "Example A", for: "anthropic")
+        let reasoning = RemoteReasoningConfiguration(
+            mode: .requestEffortLevel, serverEffortLevels: ["low", "high"], thinkingOffMode: .disabled
+        )
+        let updated = try config.updateRemoteModelName(
+            "example-a", displayName: "Example A", reasoningConfiguration: reasoning, for: "anthropic"
+        )
         let reloaded = try config.loadRemoteModels()
 
         #expect(updated == reloaded)
@@ -115,6 +158,10 @@ struct AnthropicModelCatalogTests {
         #expect(saved.modelName == "example-a")
         #expect(saved.name == "Example A")
         #expect(saved.contextWindowTokens == 300_000)
+        #expect(saved.reasoningConfiguration.declaredServerLevels == ["low", "high"])
+        #expect(saved.reasoningConfiguration.thinkingOffMode == .disabled)
+        // Budgets for other modes are not reset by the model's contract.
+        #expect(saved.reasoningConfiguration.highTokenBudget == record.reasoningConfiguration.highTokenBudget)
         #expect(reloaded.first { $0.id == "llama" } == RemoteModelConfig.fallbackLlama)
     }
 }

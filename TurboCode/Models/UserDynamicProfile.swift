@@ -93,7 +93,12 @@ nonisolated enum ComposerProfileMenu {
     /// A server level as the composer shows it: the server's own word with a
     /// capital first letter ("max" → "Max").
     static func displayName(forServerLevel level: String) -> String {
-        level.prefix(1).uppercased() + level.dropFirst()
+        // A level the product also has keeps the product spelling, so
+        // Anthropic's `xhigh` reads "X-High" as everywhere else.
+        if let effort = ReasoningEffort.allCases.first(where: { $0.serverLevelName == level }) {
+            return effort.rawValue
+        }
+        return level.prefix(1).uppercased() + level.dropFirst()
     }
 }
 

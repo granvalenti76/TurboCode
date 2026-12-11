@@ -486,7 +486,12 @@ struct InputFieldView: View {
                 // The template's own levels, spelled as it declares them and
                 // sent verbatim, so the menu matches the server ("Minimal",
                 // "Max"); "None" takes the place of Off.
-                if !serverLevels.contains(RemoteReasoningConfiguration.serverLevelOff) {
+                // A model that cannot turn thinking off (Anthropic models whose
+                // catalog reports no off type) gets no Off entry at all.
+                let offersOff = id.remoteModelID.flatMap { remoteID in
+                    chatStore.remoteModels.first { $0.id == remoteID }
+                }?.reasoningConfiguration.offersThinkingOff ?? true
+                if offersOff, !serverLevels.contains(RemoteReasoningConfiguration.serverLevelOff) {
                     Button {
                         Task { await chatStore.selectBuiltInProfileWithReasoningOff(id) }
                     } label: {

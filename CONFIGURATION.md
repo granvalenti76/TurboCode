@@ -64,6 +64,15 @@ write. `contextWindowTokens` is not changed by the choice: it defaults to
 200,000 for Anthropic entries because autocompaction runs at a percentage of
 it, and can be raised by hand.
 
+The choice also writes the model's reasoning contract into the entry's
+`reasoningConfiguration`: `mode: requestEffortLevel` with the effort levels the
+catalog reports in `serverEffortLevels`, and `thinkingOffMode`, which says how
+Off is sent (`disabled` or `between_tools`) or that the model cannot turn
+thinking off (`unavailable`, which hides Off in the composer). Opening
+Providers re-reads the catalog and updates these fields when they differ, as
+llama-server levels are re-read from `/props`. The composer sends the chosen
+level as `output_config.effort`; with no choice the model's default applies.
+
 Requests use Anthropic's Messages API with `anthropic-version: 2026-10-21`,
 not its OpenAI-compatible endpoint. On that version `temperature` and `top_p`
 are rejected, so the entry's `temperature` is not sent. Thinking runs in

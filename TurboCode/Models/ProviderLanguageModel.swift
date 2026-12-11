@@ -78,7 +78,12 @@ struct ProviderLanguageModel: LanguageModel {
                     baseURL: configuration.model.url,
                     apiKey: apiKey,
                     sessionConfiguration: ModelRequestTransport.sessionConfiguration(),
-                    reasoningStreamRelay: model.reasoningStreamRelay
+                    reasoningStreamRelay: model.reasoningStreamRelay,
+                    reasoning: AnthropicReasoning(
+                        directive: configuration.model.reasoningConfiguration
+                            .requestDirective(for: configuration.reasoningEffort),
+                        offMode: configuration.model.reasoningConfiguration.thinkingOffMode
+                    )
                 ).respond(to: request, streamingInto: channel)
                 return
             }
