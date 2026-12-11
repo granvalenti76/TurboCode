@@ -66,6 +66,12 @@ struct ProviderLanguageModel: LanguageModel {
             guard let url = URL(string: configuration.model.url) else {
                 throw ProviderModelError.invalidURL(configuration.model.url)
             }
+            // The Chat Completions client below would send an Anthropic key as
+            // a Bearer token to an endpoint that does not speak that wire
+            // format. Fail clearly until the Messages API client exists.
+            guard configuration.model.provider != .anthropic else {
+                throw ProviderModelError.unsupportedProvider("Anthropic")
+            }
 
             var headers: [String: String] = [:]
             // Provider authentication is intentionally request-scoped. This
@@ -150,10 +156,12 @@ nonisolated enum ModelRequestTransport {
 
 private enum ProviderModelError: LocalizedError {
     case invalidURL(String)
+    case unsupportedProvider(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidURL(let value): "Invalid model URL: \(value)"
+        case .unsupportedProvider(let name): "\(name) models are not supported yet."
         }
     }
 }

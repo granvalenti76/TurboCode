@@ -645,6 +645,15 @@ public final class TurboCodeConfig {
 nonisolated public enum RemoteModelProvider: String, Codable, Hashable, Sendable {
     case openAICompatible
     case deepseek
+    /// Anthropic's native Messages API, never its OpenAI-compatible shim:
+    /// the shim drops prompt caching and the signed thinking blocks the
+    /// Messages API requires back on later requests.
+    case anthropic
+
+    /// Hosted, keyed providers billed per token. Their records get premium
+    /// decoding defaults: a larger context window, the enhanced repository
+    /// map, and no grammar-constrained generation.
+    var isHosted: Bool { self != .openAICompatible }
 }
 
 nonisolated public enum RemoteModelRole: String, Codable, Hashable, Sendable {
@@ -917,7 +926,7 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
         provider = try values.decodeIfPresent(RemoteModelProvider.self, forKey: .provider)
             ?? (id == "deepseek" ? .deepseek : .openAICompatible)
         role = try values.decodeIfPresent(RemoteModelRole.self, forKey: .role)
-            ?? (id == "apple-pcc" ? .pcc : (provider == .deepseek ? .premium : .local))
+            ?? (id == "apple-pcc" ? .pcc : (provider.isHosted ? .premium : .local))
         reasoningTransport = try values.decodeIfPresent(RemoteReasoningTransport.self, forKey: .reasoningTransport)
             ?? (provider == .deepseek ? .deepseekThinking : (role == .pcc ? .none : .contextOptions))
         reasoningConfiguration = try values.decodeIfPresent(
@@ -927,16 +936,28 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
         supportsReasoning = try values.decodeIfPresent(Bool.self, forKey: .supportsReasoning)
             ?? (role != .pcc)
         supportsGuidedGeneration = try values.decodeIfPresent(Bool.self, forKey: .supportsGuidedGeneration)
-            ?? (provider != .deepseek)
+            ?? !provider.isHosted
         supportsVision = try values.decodeIfPresent(Bool.self, forKey: .supportsVision)
         contextWindowTokens = try values.decodeIfPresent(Int.self, forKey: .contextWindowTokens)
-            ?? (provider == .deepseek ? 128_000 : 32_768)
+            ?? Self.defaultContextWindowTokens(for: provider)
         repositoryMap = try values.decodeIfPresent(
             RemoteRepositoryMapCapability.self,
             forKey: .repositoryMap
-        ) ?? (provider == .deepseek ? .enhanced : .compact)
+        ) ?? (provider.isHosted ? .enhanced : .compact)
         credential = try values.decodeIfPresent(String.self, forKey: .credential)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
+
+    /// Window assumed when a record omits `contextWindowTokens`. Anthropic
+    /// models accept more, but autocompaction runs at a percentage of this
+    /// value, so a smaller default keeps every turn's billed input bounded;
+    /// `models.json` raises it per model.
+    static func defaultContextWindowTokens(for provider: RemoteModelProvider) -> Int {
+        switch provider {
+        case .openAICompatible: 32_768
+        case .deepseek: 128_000
+        case .anthropic: 200_000
+        }
     }
 
     public static let defaults: [RemoteModelConfig] = [

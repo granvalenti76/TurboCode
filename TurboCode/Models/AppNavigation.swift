@@ -122,7 +122,7 @@ public enum SettingsSection: String, Sendable, Hashable, CaseIterable {
         case .shortcuts:
             ["keyboard", "shortcut", "hotkey", "navigation", "actions", "views"]
         case .providers:
-            ["DeepSeek", "API key", "credential", "Keychain", "models.json", "endpoint"]
+            ["DeepSeek", "Anthropic", "Claude", "API key", "credential", "Keychain", "models.json", "endpoint"]
         case .reasoning:
             ["thinking", "effort", "levels", "low", "medium", "high", "token budget", "props", "remote model"]
         case .routing:

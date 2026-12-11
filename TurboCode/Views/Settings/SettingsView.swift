@@ -575,41 +575,54 @@ struct ProviderSettingsView: View {
         return Form {
             SettingsPaneHeader(section: .providers)
             LocalServerSettingsSection()
-            Section("DeepSeek") {
-                SecureField("API Key", text: s.deepseekAPIKey)
-                    .textFieldStyle(.roundedBorder)
-
-                Label(
-                    settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
-                        ? "Configured"
-                        : "Not configured",
-                    systemImage: settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
-                        ? "checkmark.circle"
-                        : "key.slash"
-                )
-                .foregroundStyle(
-                    settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
-                        ? Color.green
-                        : Color.secondary
-                )
-
-                if let error = settings.credentialError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                }
+            providerKeySection(
+                "DeepSeek",
+                key: s.deepseekAPIKey,
+                configured: settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
+            )
+            providerKeySection(
+                "Anthropic",
+                key: s.anthropicAPIKey,
+                configured: settings.anthropicCredentialConfigured || !settings.anthropicAPIKey.isEmpty
+            )
+            // A Keychain failure belongs to the last field edited; one row
+            // after both sections avoids repeating it under each provider.
+            if let error = settings.credentialError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)
         .task {
-            settings.loadDeepSeekCredentialForSettings()
+            settings.loadProviderCredentialsForSettings()
         }
-        .task(id: settings.deepseekAPIKey) {
+        .task(id: [settings.deepseekAPIKey, settings.anthropicAPIKey]) {
             // Key entry mutates on every keystroke. Debouncing keeps provider
             // catalog refresh explicit and prevents rebuilding a model session
             // for intermediate credential values SwiftUI immediately replaces.
+            // One task for both fields keeps opening the pane to one reload.
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             await chatStore.reloadRemoteModels()
+        }
+    }
+
+    /// One provider's key field and its Keychain state. The field replaces the
+    /// stored secret and never shows it; "Configured" reflects the Keychain.
+    private func providerKeySection(
+        _ title: String,
+        key: Binding<String>,
+        configured: Bool
+    ) -> some View {
+        Section(title) {
+            SecureField("API Key", text: key)
+                .textFieldStyle(.roundedBorder)
+
+            Label(
+                configured ? "Configured" : "Not configured",
+                systemImage: configured ? "checkmark.circle" : "key.slash"
+            )
+            .foregroundStyle(configured ? Color.green : Color.secondary)
         }
     }
 }

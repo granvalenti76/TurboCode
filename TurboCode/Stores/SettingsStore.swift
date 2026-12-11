@@ -94,23 +94,46 @@ public final class SettingsStore {
 
     public var openaiAPIKey: String = ""
     public var openaiBaseURL: String = ""
-    public var anthropicAPIKey: String = ""
-    public var anthropicBaseURL: String = ""
     public private(set) var deepSeekCredentialConfigured = false
     public var deepseekAPIKey: String = "" {
         didSet {
             guard !isLoadingCredentials else { return }
-            do {
-                try CredentialStore.set(deepseekAPIKey, for: "deepseek")
-                deepSeekCredentialConfigured = !deepseekAPIKey.isEmpty
-                credentialError = nil
-                reloadRemoteModels()
-            } catch {
-                credentialError = error.localizedDescription
+            if let configured = saveProviderKey(deepseekAPIKey, account: "deepseek") {
+                deepSeekCredentialConfigured = configured
             }
         }
     }
+    /// Keychain account the Anthropic model records name in `credential`.
+    nonisolated static let anthropicCredentialAccount = "anthropic"
+    public private(set) var anthropicCredentialConfigured = false
+    /// Entry field for replacing the Anthropic key, written per keystroke like
+    /// the DeepSeek field. The endpoint is not a setting: it lives in
+    /// `models.json` together with the model name.
+    public var anthropicAPIKey: String = "" {
+        didSet {
+            guard !isLoadingCredentials else { return }
+            if let configured = saveProviderKey(anthropicAPIKey, account: Self.anthropicCredentialAccount) {
+                anthropicCredentialConfigured = configured
+            }
+        }
+    }
+    /// Last Keychain failure from either provider field.
     public private(set) var credentialError: String?
+
+    /// Writes a provider key, or deletes it when the field is emptied, then
+    /// reloads the model catalog so availability follows the Keychain.
+    /// Returns whether a key is now stored, or nil when the write failed.
+    private func saveProviderKey(_ key: String, account: String) -> Bool? {
+        do {
+            try CredentialStore.set(key, for: account)
+            credentialError = nil
+            reloadRemoteModels()
+            return !key.isEmpty
+        } catch {
+            credentialError = error.localizedDescription
+            return nil
+        }
+    }
 
     /// Whether a Brave Search key is saved. Observed by the home connector
     /// row, which shows the Web Search switch only when the key exists. The
@@ -218,7 +241,7 @@ public final class SettingsStore {
     /// The existing secret stays in the Keychain and is never copied into the
     /// observable settings model. The field is intentionally an entry field
     /// for replacing the secret, not a mirror of the stored credential.
-    public func loadDeepSeekCredentialForSettings() {
+    public func loadProviderCredentialsForSettings() {
         guard !isLoadingCredentials else { return }
         isLoadingCredentials = true
         let defaults = UserDefaults.standard
@@ -230,6 +253,10 @@ public final class SettingsStore {
         }
         deepseekAPIKey = ""
         deepSeekCredentialConfigured = CredentialStore.contains(account: "deepseek")
+        anthropicAPIKey = ""
+        anthropicCredentialConfigured = CredentialStore.contains(
+            account: Self.anthropicCredentialAccount
+        )
         isLoadingCredentials = false
         credentialError = nil
     }
