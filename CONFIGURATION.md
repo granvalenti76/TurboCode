@@ -100,9 +100,12 @@ Never place credentials in a TurboCode JSON file.
 
 ## Composer profiles
 
-The composer lists On-device, Codex, Llama, and DeepSeek, followed by custom
-profiles. Each default opens a reasoning submenu for that destination; a
-provider-managed configuration uses Automatic. Choosing an option selects the
+The composer lists On-device, Codex, Llama, DeepSeek, and Anthropic, followed
+by custom profiles. Anthropic can be the model of a custom profile and of a
+delegating profile, but not a delegated worker yet, and its profiles have no
+greedy mode because the Messages API takes no sampling values. Each default
+opens a reasoning submenu for that destination; a provider-managed
+configuration uses Automatic. Choosing an option selects the
 profile and effort together. The retired On-Device Delegation entry is absent;
 selecting a profile also exits that mode in older conversations.
 

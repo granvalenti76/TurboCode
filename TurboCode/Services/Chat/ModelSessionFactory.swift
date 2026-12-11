@@ -527,7 +527,7 @@ nonisolated enum ModelSessionFactory {
     static func profileSamplingMode(
         _ profile: UserDynamicProfile?
     ) -> GenerationOptions.SamplingMode? {
-        guard let profile, profile.greedyMode, profile.baseModelID != .deepseek else {
+        guard let profile, profile.greedyMode, profile.baseModelID.supportsGreedyMode else {
             return nil
         }
         return .greedy

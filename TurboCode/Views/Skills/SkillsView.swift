@@ -648,9 +648,11 @@ struct SkillsView: View {
                                 .frame(maxWidth: 280, alignment: .leading)
                                 Toggle("Greedy mode", isOn: greedyModeBinding)
                                     .toggleStyle(.checkbox)
-                                    .disabled(draft.baseModelID == .deepseek || draft.usesDelegation)
+                                    .disabled(!draft.baseModelID.supportsGreedyMode || draft.usesDelegation)
                                 Text(draft.baseModelID == .deepseek
                                         ? "Unavailable with DeepSeek Thinking."
+                                        : draft.baseModelID == .anthropic
+                                            ? "Unavailable with Anthropic models."
                                         : draft.usesDelegation
                                             ? "Delegated profiles use the selected worker."
                                             : "Always pick the most likely token.")
@@ -1885,7 +1887,7 @@ struct SkillsView: View {
                 let update = {
                     viewModel.updateDraft {
                         $0.baseModelID = value
-                        if value == .deepseek {
+                        if !value.supportsGreedyMode {
                             $0.greedyMode = false
                         } else if value == .codex {
                             // Seed a reproducible route when the App Server

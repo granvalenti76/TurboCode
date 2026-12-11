@@ -399,6 +399,7 @@ final class SkillsViewModel {
         // PCC-RETIREMENT: remove the legacy model case with the profile enum.
         case .pcc: subtitle = "Private Cloud Compute"
         case .deepseek: subtitle = "Enhanced coding model"
+        case .anthropic: subtitle = "Claude through the Anthropic API"
         case .codex: subtitle = "Codex App Server with ChatGPT"
         }
         return ProfileModelOption(
