@@ -1326,12 +1326,15 @@ public final class ChatStore {
         }
     }
 
-    /// Compacts only the active local Llama conversation. Apple on-device
-    /// compaction has its own automatic path and is intentionally untouched.
+    /// Compacts the active local Llama or Anthropic conversation. Apple
+    /// on-device compaction has its own automatic path and is untouched.
     func compactContext() async {
         guard !busy else { return }
-        guard activeBackend == .llamaServer else {
-            error = "/compact is available only for local Llama models."
+        guard SessionRebuildHistory.supportsSummaryCompaction(
+            backend: activeBackend,
+            provider: modelRuntimeStore.activeRemoteModel?.provider
+        ) else {
+            error = "/compact is available only for local Llama and Anthropic models."
             return
         }
 

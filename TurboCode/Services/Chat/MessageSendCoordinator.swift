@@ -368,7 +368,10 @@ final class MessageSendCoordinator {
                                 requestID: turnID.rawValue,
                                 backend: backend.rawValue,
                                 usage: usage,
-                                context: context
+                                context: context ?? SessionRebuildHistory.providerContextUsage(
+                                    inputTokens: usage.inputTokens,
+                                    model: self.modelRuntime.activeRemoteModel
+                                )
                             )
                         }
                     )
@@ -491,6 +494,7 @@ final class MessageSendCoordinator {
     private func compactLocalContextIfNeeded() async {
         guard SessionRebuildHistory.shouldAutoCompact(
             backend: modelRuntime.activeBackend,
+            provider: modelRuntime.activeRemoteModel?.provider,
             usage: presentation.llamaContextUsage,
             thresholdPercent: modelRuntime.agentTuning.agent.autoCompactThresholdPercent
         ) else { return }
@@ -611,7 +615,11 @@ final class MessageSendCoordinator {
                     requestID: turnID.rawValue,
                     backend: backend.rawValue,
                     usage: usage,
-                    context: context
+                    // Anthropic has no `/props`: its usage is the context.
+                    context: context ?? SessionRebuildHistory.providerContextUsage(
+                        inputTokens: usage.inputTokens,
+                        model: modelRuntime.activeRemoteModel
+                    )
                 )
             }
         )

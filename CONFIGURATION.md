@@ -61,8 +61,12 @@ Once a key is saved, **Anthropic model** in the same pane lists the models the
 key can use, read from Anthropic's `/v1/models`, and writes the choice into the
 entry's `modelName` and display name. The file is re-read just before the
 write. `contextWindowTokens` is not changed by the choice: it defaults to
-200,000 for Anthropic entries because autocompaction runs at a percentage of
-it, and can be raised by hand.
+200,000 for Anthropic entries, and autocompaction runs at a percentage of it.
+Set it by hand to bound cost: Claude Haiku 5.5 charges a higher rate for a
+prompt past 100,000 tokens, so `100000` with the default 80% threshold
+compacts at about 80,000. Every turn resends the whole prompt, so the
+composer's **Session tokens** (the sum over turns) grows much faster than
+**Context**, which shows the last request's prompt against this value.
 
 The choice also writes the model's reasoning contract into the entry's
 `reasoningConfiguration`: `mode: requestEffortLevel` with the effort levels the
@@ -458,14 +462,17 @@ adapts the response to the request and its actual complexity. `concise` and
 `verifiesChanges` tells the agent to run the most focused available build or test
 after changing source code. It does not bypass execution permissions.
 
-`autoCompactThresholdPercent` compacts a local llama-server conversation before
+`autoCompactThresholdPercent` compacts a llama-server or Anthropic conversation before
 the next message once the previous turn filled at least that share of the
 context window. It accepts `0` (off) or a value from `50` to `95`; the default
 is `80`, and files without the key get it. The compaction is the same as
 `/compact`: the first request and the newest exchanges are kept whole, completed
 tool calls become one-line receipts, and raw tool output is dropped. It runs only
-between turns, never inside a running tool loop, and only with llama-server,
-because the context fill is measured against the `n_ctx` it reports in `/props`.
+between turns, never inside a running tool loop. The fill is measured against
+the `n_ctx` llama-server reports in `/props`, or for Anthropic against the
+entry's `contextWindowTokens`, using the prompt size the last request reported.
+The summary replays no earlier thinking, so Anthropic's signed thinking stays
+valid. Other providers report no fill and are not compacted.
 The same option is under **TurboCode > Settings > Agents > Context**.
 
 ## Orchestrator
