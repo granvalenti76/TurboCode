@@ -55,16 +55,20 @@ Settings was open are preserved.
 **Settings → Providers → Anthropic** stores the API key in the Keychain under
 the account `anthropic`; the built-in `anthropic` entry in `models.json` names
 it with `"credential": "anthropic"`. Existing catalogs gain the entry at the
-next launch, with `claude-haiku-5-5` as its model.
+next launch, with `claude-haiku-5-5` as its model. The entry is added once:
+removing it from `models.json` keeps it removed (see
+[Built-in hosted entries](#built-in-hosted-entries)).
 
 Once a key is saved, **Anthropic model** in the same pane lists the models the
 key can use, read from Anthropic's `/v1/models`, and writes the choice into the
 entry's `modelName` and display name. The file is re-read just before the
 write. `contextWindowTokens` is not changed by the choice: it defaults to
 200,000 for Anthropic entries, and autocompaction runs at a percentage of it.
-Set it by hand to bound cost: Claude Haiku 5.5 charges a higher rate for a
-prompt past 100,000 tokens, so `100000` with the default 80% threshold
-compacts at about 80,000. Every turn resends the whole prompt, so the
+**Context window** in the same section sets it to 50,000, 100,000, 150,000 or
+200,000, without the steps the model's `max_input_tokens` does not accept; a
+value written by hand stays listed. Choose it to bound cost: Claude Haiku 5.5
+charges a higher rate for a prompt past 100,000 tokens, so `100000` with the
+default 80% threshold compacts at about 80,000. Every turn resends the whole prompt, so the
 composer's **Session tokens** (the sum over turns) grows much faster than
 **Context**, which shows the last request's prompt against this value.
 
@@ -92,6 +96,26 @@ calls, the stop reason, and `prefixDigest`, a short hash of the tools and
 system text. Only counts and the hash are written. Read tokens should grow
 from turn to turn; if they fall to zero while `prefixDigest` changes,
 something in the tools or system prompt varies between requests.
+
+## DeepSeek
+
+**Settings → Providers → DeepSeek** stores the API key in the Keychain under
+the account `deepseek`, named by the built-in `deepseek` entry. Once a key is
+saved, **DeepSeek model** lists the models DeepSeek's `/models` returns for
+the key and writes the choice into the entry's `modelName` and display name
+(derived from the id, such as "DeepSeek V4 Flash"). The file is re-read just
+before the write. The list carries no capabilities, so `contextWindowTokens`
+and `reasoningConfiguration` are left as they are; there is no context window
+control because DeepSeek bills every prompt at one rate.
+
+## Built-in hosted entries
+
+The DeepSeek and Anthropic entries are added to `models.json` once, by the
+setup sheet or at the first launch that knows them. Their ids are then listed
+in `~/.turbocode/offered-models.json`, and an entry removed from `models.json`
+is not added again. Delete an id from that file to have its entry restored at
+the next launch. The local `llama` entry is always restored, because profiles
+and the fallback runtime refer to it.
 
 ## Configuration Boundaries
 

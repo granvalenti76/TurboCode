@@ -607,6 +607,7 @@ public final class TurboCodeConfig {
             models.insert(localModel, at: 0)
         }
         try saveRemoteModels(models)
+        try recordOfferedHostedModels()
         return models
     }
 
@@ -685,10 +686,37 @@ public final class TurboCodeConfig {
             models[index].name = "DeepSeek V4 Flash"
             models[index].modelName = "deepseek-v4-flash"
         }
+        // A hosted default (DeepSeek, Anthropic) is added once: removing it
+        // from the file means the user does not want it, so it must not come
+        // back at the next launch. The local `llama` entry is still restored,
+        // because profiles and the fallback runtime rely on its id.
+        let offered = loadOfferedHostedModelIDs()
         for model in RemoteModelConfig.defaults where !models.contains(where: { $0.id == model.id }) {
+            guard !model.provider.isHosted || !offered.contains(model.id) else { continue }
             models.append(model)
         }
         try encoder.encode(models).write(to: modelsURL, options: .atomic)
+        try recordOfferedHostedModels()
+    }
+
+    /// Ids of the hosted defaults already added to `models.json`, kept beside
+    /// it so the memory survives hand edits of the catalog itself.
+    var offeredModelsURL: URL { rootURL.appendingPathComponent("offered-models.json") }
+
+    /// An unreadable or missing file reads as empty: the defaults are then
+    /// offered once more, which is the behavior before this file existed.
+    private func loadOfferedHostedModelIDs() -> Set<String> {
+        guard let data = try? Data(contentsOf: offeredModelsURL),
+              let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(ids)
+    }
+
+    /// Marks every current hosted default as offered. Called after the
+    /// catalog write, so a failed write leaves them to be offered again.
+    private func recordOfferedHostedModels() throws {
+        let hosted = RemoteModelConfig.defaults.filter(\.provider.isHosted).map(\.id)
+        let ids = loadOfferedHostedModelIDs().union(hosted).sorted()
+        try encoder.encode(ids).write(to: offeredModelsURL, options: .atomic)
     }
 
 }

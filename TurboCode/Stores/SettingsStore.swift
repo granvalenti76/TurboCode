@@ -92,8 +92,6 @@ public final class SettingsStore {
         remoteModels.first(where: { $0.id == agentTuning.orchestrator.delegateModelID })
     }
 
-    public var openaiAPIKey: String = ""
-    public var openaiBaseURL: String = ""
     public private(set) var deepSeekCredentialConfigured = false
     public var deepseekAPIKey: String = "" {
         didSet {
