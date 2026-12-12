@@ -359,6 +359,61 @@ public final class SettingsStore {
         )
     }
 
+    // MARK: DeepSeek model catalog
+
+    /// Models the DeepSeek account lists, from the last successful refresh.
+    /// In memory only, like the Anthropic catalog.
+    private(set) var deepSeekModels: [DeepSeekModelDescriptor] = []
+    public private(set) var deepSeekCatalogError: String?
+    public private(set) var isRefreshingDeepSeekModels = false
+
+    /// The record the DeepSeek picker edits: the first DeepSeek record, the
+    /// built-in default; any other is edited by hand.
+    public var deepSeekModelRecord: RemoteModelConfig? {
+        remoteModels.first { $0.provider == .deepseek }
+    }
+
+    /// Reloads the list with the stored key, read only because the user
+    /// opened Providers or asked to refresh. Unlike Anthropic, DeepSeek lists
+    /// no capabilities, so the record's reasoning contract is never touched.
+    func refreshDeepSeekModels() async {
+        guard let record = deepSeekModelRecord,
+              let key = record.credential.flatMap(CredentialStore.value(for:)),
+              !key.isEmpty else {
+            deepSeekModels = []
+            deepSeekCatalogError = nil
+            return
+        }
+        isRefreshingDeepSeekModels = true
+        defer { isRefreshingDeepSeekModels = false }
+        do {
+            deepSeekModels = try await DeepSeekModelCatalogClient(
+                baseURL: record.url,
+                apiKey: key
+            ).fetchModels()
+            deepSeekCatalogError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            deepSeekCatalogError = error.localizedDescription
+        }
+    }
+
+    /// Writes the chosen model into the DeepSeek record of `models.json`,
+    /// keeping its window and reasoning settings. Callers reload the chat
+    /// runtime afterwards, as for a key change.
+    func selectDeepSeekModel(_ id: String) throws {
+        guard let record = deepSeekModelRecord,
+              let model = deepSeekModels.first(where: { $0.id == id }) else {
+            throw SettingsStoreError.remoteModelUnavailable
+        }
+        remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
+            model.id,
+            displayName: model.displayName,
+            for: record.id
+        )
+    }
+
     /// Window sizes the Anthropic section offers. 100,000 is listed because
     /// Haiku bills a prompt above it at a higher tier; autocompaction runs at
     /// a percentage of the chosen value, so it bounds every request's cost.

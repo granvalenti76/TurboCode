@@ -580,6 +580,9 @@ struct ProviderSettingsView: View {
                 key: s.deepseekAPIKey,
                 configured: settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
             )
+            if settings.deepSeekCredentialConfigured, settings.deepSeekModelRecord != nil {
+                DeepSeekModelPickerSection()
+            }
             providerKeySection(
                 "Anthropic",
                 key: s.anthropicAPIKey,
@@ -608,6 +611,13 @@ struct ProviderSettingsView: View {
             if await settings.refreshAnthropicModels() {
                 await chatStore.reloadRemoteModels()
             }
+        }
+        .task(id: settings.deepseekAPIKey) {
+            // Same debounce as the Anthropic catalog: a half-typed key is
+            // never sent to DeepSeek.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await settings.refreshDeepSeekModels()
         }
         .task(id: [settings.deepseekAPIKey, settings.anthropicAPIKey]) {
             // Key entry mutates on every keystroke. Debouncing keeps provider
@@ -731,6 +741,65 @@ private struct AnthropicModelPickerSection: View {
         guard id != settings.anthropicModelRecord?.modelName else { return }
         do {
             try settings.selectAnthropicModel(id)
+            selectionError = nil
+            Task { await chatStore.reloadRemoteModels() }
+        } catch {
+            selectionError = error.localizedDescription
+        }
+    }
+}
+
+/// Chooses which DeepSeek model the `deepseek` record of `models.json` uses,
+/// from the account's list. No context window here: DeepSeek bills every
+/// prompt at one rate, so the record's window needs no user bound. Its own
+/// type rather than a shared picker, so each provider keeps its own rules.
+private struct DeepSeekModelPickerSection: View {
+    @Environment(SettingsStore.self) private var settings
+    @Environment(ChatStore.self) private var chatStore
+    @State private var selectionError: String?
+
+    var body: some View {
+        let current = settings.deepSeekModelRecord?.modelName ?? ""
+        Section("DeepSeek model") {
+            HStack {
+                Picker("Model", selection: Binding(
+                    get: { current },
+                    set: { select($0) }
+                )) {
+                    // A saved model missing from the list stays visible, so a
+                    // retired or mistyped name is not silently replaced.
+                    if !settings.deepSeekModels.contains(where: { $0.id == current }) {
+                        Text(settings.deepSeekModels.isEmpty ? current : "\(current) (unavailable)")
+                            .tag(current)
+                    }
+                    ForEach(settings.deepSeekModels) { model in
+                        Text(model.displayName).tag(model.id)
+                    }
+                }
+                .disabled(settings.deepSeekModels.isEmpty || chatStore.busy)
+
+                Button {
+                    Task { await settings.refreshDeepSeekModels() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .help("Reload the models available to this API key")
+                .disabled(settings.isRefreshingDeepSeekModels)
+            }
+
+            if let error = selectionError ?? settings.deepSeekCatalogError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func select(_ id: String) {
+        guard id != settings.deepSeekModelRecord?.modelName else { return }
+        do {
+            try settings.selectDeepSeekModel(id)
             selectionError = nil
             Task { await chatStore.reloadRemoteModels() }
         } catch {
