@@ -5,6 +5,70 @@ All notable changes to TurboCode are documented in this file.
 The project follows Semantic Versioning while its public API and persisted
 formats continue to evolve before 1.0.
 
+## [0.68] - 2026-12-12
+
+TurboCode 0.68 adds Anthropic as a hosted provider. Claude models run
+through Anthropic's own Messages API, with prompt caching, signed thinking
+kept valid across turns and restarts, and effort chosen from the composer.
+Hosted providers now need only a key in Settings: Anthropic and DeepSeek
+models are picked from the account's own list, and the Anthropic context
+window is set there too. Tool calls with malformed arguments no longer end
+the turn.
+
+### Features
+
+- Added **Anthropic** under **Settings → Providers**. The key goes to the
+  Keychain, and the built-in entry starts on Claude Haiku 5.5. Anthropic
+  is offered in the composer, in built-in and custom profiles, as a
+  delegating model, and in Studio.
+- **Anthropic model** lists the models the key can reach, read from
+  Anthropic's catalog, with their effort levels and whether thinking can
+  be turned off. The composer offers those levels; Off is hidden for a
+  model that cannot turn thinking off.
+- **Context window** in the Anthropic section bounds every request,
+  from 50,000 to 200,000 tokens. Automatic compaction and `/compact` now
+  work for Anthropic chats, and the composer's Context gauge shows the last
+  request's prompt against the window, so a chat can stay below Haiku's
+  higher-priced tier past 100,000 tokens.
+- **DeepSeek model** lists the models the DeepSeek key can reach and
+  writes the choice into `models.json`.
+- Debug builds log Anthropic prompt cache usage, counts and a prefix hash
+  only, to `~/.turbocode/diagnostics/anthropic-cache-usage.jsonl`.
+
+### Fixes
+
+- A tool call with malformed arguments, such as a missing required field,
+  now gets a corrective answer inside the turn, so the model can call
+  again. After two corrections in a row for the same tool the turn ends as
+  before.
+- A turn ended by a tool call failure stays in the saved conversation, so
+  "continue" reaches a model that still knows the request.
+- Bash results are no longer reported as incomplete because of the banner
+  `log stream` prints before its first record.
+- A DeepSeek or Anthropic entry removed from `models.json` no longer comes
+  back at the next launch.
+
+### Interventions
+
+- Anthropic requests use the native Messages API, never its
+  OpenAI-compatible shim, with `anthropic-version: 2026-10-21`. Anthropic
+  sessions keep their complete history, and tool output is sent as JSON
+  with sorted keys, so signed thinking is replayed byte for byte. Requests
+  ask the API to drop, rather than reject, a thinking block whose prefix
+  changed, with the `thinking-binding-controls-2026-08-01` beta header.
+- An Anthropic entry in `models.json` always uses the `anthropicThinking`
+  transport, whatever the file says.
+- Anthropic is not offered as a delegated worker yet.
+- `~/.turbocode/offered-models.json` records which built-in hosted entries
+  were already added. Deleting an id there restores its entry at the next
+  launch. The local `llama` entry is always restored.
+- Diagnostics record the raw arguments of a tool call that failed to
+  parse, clipped to 2,000 characters, and classify the failure. Release
+  builds keep diagnostics off unless enabled.
+- Removed the unused OpenAI key and URL settings; OpenAI is reached
+  through the Codex ChatGPT login.
+- Updated the application marketing version to 0.68.
+
 ## [0.67] - 2026-11-29
 
 TurboCode 0.67 shows its plan while it works: a task list above the reply
