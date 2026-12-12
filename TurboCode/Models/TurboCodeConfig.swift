@@ -656,6 +656,22 @@ public final class TurboCodeConfig {
         return models
     }
 
+    /// Sets the window a hosted record's autocompaction and context gauge
+    /// measure against, chosen in Settings so the user never edits the file
+    /// for it. Reloads before writing for the same reason as the display-name
+    /// edit; only `contextWindowTokens` changes.
+    func updateRemoteContextWindow(_ tokens: Int, for id: String) throws -> [RemoteModelConfig] {
+        guard tokens > 0 else { throw RemoteModelDisplayNameError.unavailable }
+        let loaded = try loadRemoteModels()
+        var models = loaded.isEmpty ? RemoteModelConfig.defaults : loaded
+        guard let index = models.firstIndex(where: { $0.id == id }) else {
+            throw RemoteModelDisplayNameError.unavailable
+        }
+        models[index].contextWindowTokens = tokens
+        try saveRemoteModels(models)
+        return models
+    }
+
     private func migrateRemoteModels() throws {
         var models: [RemoteModelConfig]
         if FileManager.default.fileExists(atPath: modelsURL.path) {

@@ -641,8 +641,9 @@ struct ProviderSettingsView: View {
 }
 
 /// Chooses which Anthropic model the `anthropic` record of `models.json`
-/// uses, from the account's own catalog. Shown only once a key is stored and
-/// the record exists; the record itself is never created here.
+/// uses, from the account's own catalog, and the window its compaction
+/// measures against. Shown only once a key is stored and the record exists;
+/// the record itself is never created here.
 private struct AnthropicModelPickerSection: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(ChatStore.self) private var chatStore
@@ -683,10 +684,46 @@ private struct AnthropicModelPickerSection: View {
                 .disabled(settings.isRefreshingAnthropicModels)
             }
 
+            // Discrete steps, as for the compaction threshold: every change
+            // rebuilds the model session.
+            if let record = settings.anthropicModelRecord {
+                Picker("Context window", selection: Binding(
+                    get: { record.contextWindowTokens },
+                    set: { setContextWindow($0) }
+                )) {
+                    ForEach(contextWindowChoices(for: record), id: \.self) { tokens in
+                        Text(tokens.formatted()).tag(tokens)
+                    }
+                }
+                .disabled(chatStore.busy)
+                Text("Automatic compaction keeps each request below this size. Haiku bills prompts above 100,000 tokens at a higher rate.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if let error = selectionError ?? settings.anthropicCatalogError {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }
+        }
+    }
+
+    private func contextWindowChoices(for record: RemoteModelConfig) -> [Int] {
+        SettingsStore.anthropicContextWindowChoices(
+            current: record.contextWindowTokens,
+            maxInputTokens: settings.anthropicModels
+                .first { $0.id == record.modelName }?.maxInputTokens
+        )
+    }
+
+    private func setContextWindow(_ tokens: Int) {
+        guard tokens != settings.anthropicModelRecord?.contextWindowTokens else { return }
+        do {
+            try settings.setAnthropicContextWindow(tokens)
+            selectionError = nil
+            Task { await chatStore.reloadRemoteModels() }
+        } catch {
+            selectionError = error.localizedDescription
         }
     }
 
@@ -761,7 +798,7 @@ struct AgentBehaviorSettingsView: View {
                         }
                     }
                 }
-                Text("Local llama-server only. Before the next message, TurboCode replaces the conversation with the same summary as /compact.")
+                Text("llama-server and Anthropic. Before the next message, TurboCode replaces the conversation with the same summary as /compact.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -164,6 +164,44 @@ struct AnthropicModelCatalogTests {
         #expect(saved.reasoningConfiguration.highTokenBudget == record.reasoningConfiguration.highTokenBudget)
         #expect(reloaded.first { $0.id == "llama" } == RemoteModelConfig.fallbackLlama)
     }
+
+    @Test("Choosing a context window rewrites only the record's window")
+    func choosingAContextWindowRewritesTheRecord() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnthropicWindow-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = TurboCodeConfig(rootURL: root)
+        let record = RemoteModelConfig(
+            id: "anthropic", name: "Example", url: "https://api.anthropic.com",
+            modelName: "example-a", temperature: 0.6, provider: .anthropic,
+            role: .premium, contextWindowTokens: 200_000, credential: "anthropic"
+        )
+        try config.saveRemoteModels([RemoteModelConfig.fallbackLlama, record])
+        // Decoding normalizes some fields, so compare against the saved form.
+        let saved = try #require(try config.loadRemoteModels().first { $0.id == "anthropic" })
+
+        let updated = try config.updateRemoteContextWindow(100_000, for: "anthropic")
+        let reloaded = try config.loadRemoteModels()
+
+        #expect(updated == reloaded)
+        var expected = saved
+        expected.contextWindowTokens = 100_000
+        #expect(reloaded.first { $0.id == "anthropic" } == expected)
+        #expect(reloaded.first { $0.id == "llama" } == RemoteModelConfig.fallbackLlama)
+        #expect(throws: (any Error).self) {
+            try config.updateRemoteContextWindow(0, for: "anthropic")
+        }
+    }
+
+    @Test("Window choices stop at the model's limit and keep the saved value")
+    func windowChoicesFollowTheModel() {
+        #expect(SettingsStore.anthropicContextWindowChoices(current: 100_000, maxInputTokens: nil)
+            == [50_000, 100_000, 150_000, 200_000])
+        #expect(SettingsStore.anthropicContextWindowChoices(current: 100_000, maxInputTokens: 120_000)
+            == [50_000, 100_000])
+        #expect(SettingsStore.anthropicContextWindowChoices(current: 300_000, maxInputTokens: nil)
+            == [50_000, 100_000, 150_000, 200_000, 300_000])
+    }
 }
 
 private actor RequestRecorder {

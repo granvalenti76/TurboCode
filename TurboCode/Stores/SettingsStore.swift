@@ -359,6 +359,31 @@ public final class SettingsStore {
         )
     }
 
+    /// Window sizes the Anthropic section offers. 100,000 is listed because
+    /// Haiku bills a prompt above it at a higher tier; autocompaction runs at
+    /// a percentage of the chosen value, so it bounds every request's cost.
+    nonisolated static let anthropicContextWindowSteps = [50_000, 100_000, 150_000, 200_000]
+
+    /// The steps the model accepts, plus the saved value so a hand-written
+    /// window stays visible instead of being silently replaced.
+    nonisolated static func anthropicContextWindowChoices(
+        current: Int,
+        maxInputTokens: Int?
+    ) -> [Int] {
+        var choices = anthropicContextWindowSteps.filter { $0 <= (maxInputTokens ?? .max) }
+        if !choices.contains(current) { choices.append(current) }
+        return choices.sorted()
+    }
+
+    /// Writes the chosen window into the Anthropic record of `models.json`.
+    /// Callers reload the chat runtime afterwards, as for a model change.
+    func setAnthropicContextWindow(_ tokens: Int) throws {
+        guard let record = anthropicModelRecord else {
+            throw SettingsStoreError.remoteModelUnavailable
+        }
+        remoteModels = try TurboCodeConfig.shared.updateRemoteContextWindow(tokens, for: record.id)
+    }
+
     /// Points the local model at a server chosen in Settings → Providers.
     /// Reloading immediately before the atomic write preserves hand edits
     /// made to `models.json` while Settings was open; only the connection
