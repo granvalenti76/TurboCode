@@ -4,6 +4,29 @@ import Testing
 
 @Suite("Editorial desk")
 struct EditorialDeskTests {
+    @Test("Editorial Desk is off until the user turns it on")
+    @MainActor
+    func editorialDeskIsOffByDefault() {
+        #expect(!SettingsStore().editorialDeskEnabled)
+        #expect(SettingsSection.editorialDesk.matches(searchQuery: "enable editorial"))
+    }
+
+    @Test("Turning Editorial Desk on is saved")
+    @MainActor
+    func editorialDeskChoiceIsSaved() {
+        // SettingsStore writes to the standard defaults, so the test puts
+        // back whatever the host app had stored.
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: SettingsStore.editorialDeskKey)
+        defer { defaults.set(previous, forKey: SettingsStore.editorialDeskKey) }
+
+        let settings = SettingsStore()
+        settings.editorialDeskEnabled = true
+        #expect(defaults.bool(forKey: SettingsStore.editorialDeskKey))
+        settings.editorialDeskEnabled = false
+        #expect(!defaults.bool(forKey: SettingsStore.editorialDeskKey))
+    }
+
     @Test("symbol suggestions are broad and programming-oriented")
     func symbolSuggestionsMatchEditorialContexts() {
         let sectionSymbols = EditorialDeskSymbolCatalog.options(for: .section)

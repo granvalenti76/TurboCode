@@ -107,7 +107,7 @@ public enum SettingsSection: String, Sendable, Hashable, CaseIterable {
         case .behavior: "How agents answer, check their work, and hand tasks to a worker."
         case .execution: "Limits for the commands agents run on this Mac."
         case .cowork: "An isolated Linux virtual machine for builds, scripts, and artifacts."
-        case .editorialDesk: "Sections and article types offered in the Editorial Desk."
+        case .editorialDesk: "An optional writing desk for articles, with its sections and article types."
         case .permissions: "What agents can reach outside your workspace. Each item stays off until you turn it on."
         }
     }
@@ -134,7 +134,7 @@ public enum SettingsSection: String, Sendable, Hashable, CaseIterable {
         case .cowork:
             ["VM", "virtual machine", "Linux", "processors", "CPU", "memory", "disk usage", "network access", "reset", "remove", "install"]
         case .editorialDesk:
-            ["sections", "article types", "editorial", "writing", "symbol", "color"]
+            ["enable", "sections", "article types", "editorial", "writing", "symbol", "color"]
         case .permissions:
             ["network", "internet", "Xcode MCP", "Safari MCP", "plugins", "third-party", "Node.js", "security", "access", "privacy"]
         }

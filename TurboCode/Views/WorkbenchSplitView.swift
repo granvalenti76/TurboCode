@@ -149,16 +149,18 @@ struct WorkbenchSplitView: View {
                 // workspace, so a Cowork session leaves the centre empty; its
                 // shared folder is chosen in the composer footer instead.
                 if chatStore.activeDomain != .cowork {
-                Button {
-                    chatStore.presentEditorialDesk()
-                } label: {
-                    Label("Editorial desk", systemImage: "doc.richtext")
+                if settings.editorialDeskEnabled {
+                    Button {
+                        chatStore.presentEditorialDesk()
+                    } label: {
+                        Label("Editorial desk", systemImage: "doc.richtext")
+                    }
+                    .labelStyle(.iconOnly)
+                    .disabled(chatStore.workspaceRoot.isEmpty)
+                    .help(chatStore.workspaceRoot.isEmpty
+                        ? "Choose a workspace to open the editorial desk"
+                        : "Open editorial desk")
                 }
-                .labelStyle(.iconOnly)
-                .disabled(chatStore.workspaceRoot.isEmpty)
-                .help(chatStore.workspaceRoot.isEmpty
-                    ? "Choose a workspace to open the editorial desk"
-                    : "Open editorial desk")
 
                 // These surfaces can remain open independently. Native toggles
                 // express their state without a custom selection background or

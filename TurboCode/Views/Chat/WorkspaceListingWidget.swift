@@ -357,6 +357,7 @@ private struct WorkspaceListingFileRow: View {
     let onSelect: () -> Void
 
     @Environment(ChatStore.self) private var chatStore
+    @Environment(SettingsStore.self) private var settings
     @State private var editorialSummary: EditorialDraftSummary?
     @State private var isHovered = false
 
@@ -450,11 +451,13 @@ private struct WorkspaceListingFileRow: View {
     }
 
     private var recognitionKey: String {
-        "\(canUseLiveActions)|\(chatStore.workspaceRoot)|\(entry.relativePath)|\(entry.modifiedAt ?? "")"
+        "\(canUseLiveActions)|\(settings.editorialDeskEnabled)|\(chatStore.workspaceRoot)|\(entry.relativePath)|\(entry.modifiedAt ?? "")"
     }
 
+    /// With the desk off, no file is a candidate, so the draft summary stays
+    /// empty and the seal, help text, and menu action all disappear together.
     private var isEditorialCandidate: Bool {
-        entry.kind == .file && entry.fileExtension == "md"
+        settings.editorialDeskEnabled && entry.kind == .file && entry.fileExtension == "md"
     }
 
     private var helpText: String {

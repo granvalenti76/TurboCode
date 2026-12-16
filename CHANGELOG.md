@@ -32,6 +32,10 @@ the turn.
   higher-priced tier past 100,000 tokens.
 - **DeepSeek model** lists the models the DeepSeek key can reach and
   writes the choice into `models.json`.
+- **Editorial Desk** is now optional and off by default, for existing users
+  too, so its toolbar button and file actions are hidden after the update.
+  Turn it back on with **Settings → Editorial Desk → Enable Editorial
+  Desk**. Drafts, sections, and article types are kept.
 - Debug builds log Anthropic prompt cache usage, counts and a prefix hash
   only, to `~/.turbocode/diagnostics/anthropic-cache-usage.jsonl`.
 

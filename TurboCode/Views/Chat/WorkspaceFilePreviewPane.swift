@@ -10,6 +10,7 @@ struct WorkspaceFilePreviewPane: View {
     let canUseLiveWorkspace: Bool
 
     @Environment(ChatStore.self) private var chatStore
+    @Environment(SettingsStore.self) private var settings
     @Environment(\.chatFontSize) private var chatFontSize
     @State private var state: State = .idle
     @State private var markdownMode: MarkdownMode = .preview
@@ -388,7 +389,8 @@ struct WorkspaceFilePreviewPane: View {
 
             Spacer(minLength: 8)
 
-            if case .loaded(let preview) = state,
+            if settings.editorialDeskEnabled,
+               case .loaded(let preview) = state,
                preview.kind == .markdown {
                 Button {
                     if preview.isEditorialDraft {

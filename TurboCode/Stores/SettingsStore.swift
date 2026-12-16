@@ -35,6 +35,14 @@ public final class SettingsStore {
         didSet { UserDefaults.standard.set(projectTerminalEnabled, forKey: Self.projectTerminalKey) }
     }
     nonisolated static let projectTerminalKey = "projectTerminalEnabled"
+    /// Offers Editorial Desk in the toolbar, file previews, and file lists.
+    /// Off by default because most users never write articles here. It only
+    /// hides the ways in: drafts, the catalog, and publication receipts stay,
+    /// and an open desk is not closed because it may hold unsaved text.
+    public var editorialDeskEnabled = false {
+        didSet { UserDefaults.standard.set(editorialDeskEnabled, forKey: Self.editorialDeskKey) }
+    }
+    nonisolated static let editorialDeskKey = "editorialDeskEnabled"
     /// Posts a system notification when a reply finishes while TurboCode is
     /// in the background or another chat is on screen. On by default: it is
     /// the only signal that a background reply is done.
@@ -220,8 +228,9 @@ public final class SettingsStore {
         } else {
             maxChatWidth = savedMaxWidth == 0 ? 1440.0 : savedMaxWidth
         }
-        // Absent means off: existing users also start without the button.
+        // Absent means off: existing users also start without these buttons.
         projectTerminalEnabled = defaults.bool(forKey: Self.projectTerminalKey)
+        editorialDeskEnabled = defaults.bool(forKey: Self.editorialDeskKey)
         // Absent means on, for existing users too.
         replyNotificationsEnabled = defaults.object(forKey: Self.replyNotificationsKey) as? Bool ?? true
         replyNotificationExcerptEnabled =
@@ -501,6 +510,7 @@ public final class SettingsStore {
         defaults.set(fontSize, forKey: "fontSize")
         defaults.set(maxChatWidth, forKey: "maxChatWidth")
         defaults.set(projectTerminalEnabled, forKey: Self.projectTerminalKey)
+        defaults.set(editorialDeskEnabled, forKey: Self.editorialDeskKey)
         defaults.set(replyNotificationsEnabled, forKey: Self.replyNotificationsKey)
         defaults.set(replyNotificationExcerptEnabled, forKey: Self.replyNotificationExcerptKey)
     }

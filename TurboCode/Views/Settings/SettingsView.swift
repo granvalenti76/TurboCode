@@ -7,8 +7,16 @@ struct EditorialDeskSettingsView: View {
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
+        @Bindable var s = settings
         Form {
             SettingsPaneHeader(section: .editorialDesk)
+
+            Section {
+                Toggle(isOn: $s.editorialDeskEnabled) {
+                    Text("Enable Editorial Desk")
+                    Text("Adds a toolbar button and file actions for writing articles in the current workspace.")
+                }
+            }
 
             Section("Sections") {
                 if settings.editorialDeskCatalog.sections.isEmpty {
@@ -58,6 +66,7 @@ struct EditorialDeskSettingsView: View {
                     Label("Add Section", systemImage: "plus")
                 }
             }
+            .disabled(!settings.editorialDeskEnabled)
 
             Section("Article Types") {
                 if settings.editorialDeskCatalog.types.isEmpty {
@@ -114,6 +123,7 @@ struct EditorialDeskSettingsView: View {
                     Label("Add Article Type", systemImage: "plus")
                 }
             }
+            .disabled(!settings.editorialDeskEnabled)
         }
         .formStyle(.grouped)
     }
