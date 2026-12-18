@@ -437,7 +437,6 @@ struct ReasoningDisclosure: View {
     let textSize: CGFloat
 
     @State private var isExpanded = false
-    @State private var isPulsing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -446,11 +445,20 @@ struct ReasoningDisclosure: View {
                     isExpanded.toggle()
                 }
             } label: {
-                Text("Reasoning")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .opacity(isLive && isPulsing ? 0.42 : 0.86)
-                    .contentShape(Rectangle())
+                // While reasoning streams, a small accent wave sits beside a
+                // steady label: motion signals activity without making the
+                // text itself flicker. Finished reasoning shows the label only.
+                HStack(spacing: 6) {
+                    if isLive {
+                        ReasoningWaveIndicator()
+                            .transition(.opacity)
+                    }
+                    Text("Reasoning")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .opacity(0.86)
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide reasoning" : "Show reasoning")
@@ -474,12 +482,50 @@ struct ReasoningDisclosure: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .onAppear {
-            guard isLive else { return }
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                isPulsing = true
+    }
+}
+
+// MARK: - Reasoning Wave Indicator
+
+/// Three accent dots that rise in turn while the model is reasoning.
+///
+/// The offsets are derived from the timeline date rather than from a
+/// repeating `withAnimation`, so the wave never depends on `onAppear` timing
+/// in a lazily recycled timeline row and stops as soon as the view leaves.
+/// With Reduce Motion on, the dots stay still.
+private struct ReasoningWaveIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let dotSize: CGFloat = 4
+    private let lift: CGFloat = 3
+    private let period: Double = 1.2
+    private let stagger: Double = 0.15
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: dotSize, height: dotSize)
+                        .offset(y: reduceMotion ? 0 : -lift * waveHeight(time: time, index: index))
+                }
             }
         }
+        // Reserve the lifted height so the label beside it never moves.
+        .frame(height: dotSize + lift * 2)
+        .accessibilityHidden(true)
+    }
+
+    /// 0…1 lift for one dot: each dot rises during the first half of its
+    /// phase-shifted cycle and rests for the remainder, producing the wave.
+    private func waveHeight(time: Double, index: Int) -> CGFloat {
+        let phase = (time - Double(index) * stagger)
+            .truncatingRemainder(dividingBy: period) / period
+        let normalized = phase < 0 ? phase + 1 : phase
+        guard normalized < 0.5 else { return 0 }
+        return CGFloat(sin(normalized * 2 * .pi))
     }
 }
 
