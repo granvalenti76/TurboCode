@@ -5,7 +5,7 @@ All notable changes to TurboCode are documented in this file.
 The project follows Semantic Versioning while its public API and persisted
 formats continue to evolve before 1.0.
 
-## [0.68] - 2026-12-12
+## [0.68] - 2026-12-18
 
 TurboCode 0.68 adds Anthropic as a hosted provider. Claude models run
 through Anthropic's own Messages API, with prompt caching, signed thinking
