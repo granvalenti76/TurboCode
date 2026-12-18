@@ -518,13 +518,14 @@ struct ReasoningDisclosure: View {
                         ReasoningWaveIndicator()
                             .transition(.opacity)
                     }
-                    Text(caption ?? "Reasoning")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                        .opacity(0.86)
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                        .animation(.easeInOut(duration: 0.3), value: caption)
+                    if isLive {
+                        LiveReasoningLabel(text: caption ?? "Reasoning")
+                    } else {
+                        Text("Reasoning")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .opacity(0.86)
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -554,6 +555,72 @@ struct ReasoningDisclosure: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Live Reasoning Label
+
+/// The line beside the wave: the narrator's caption, or the plain label.
+/// Slightly larger than a finished "Reasoning" label because it is meant to
+/// be read while waiting. Each new text gets its own identity, so the reveal
+/// plays once per caption and never while the same caption stays on screen.
+private struct LiveReasoningLabel: View {
+    let text: String
+
+    var body: some View {
+        // Outgoing and incoming captions share one leading-aligned spot;
+        // side by side they would push each other during the change.
+        ZStack(alignment: .leading) {
+            RevealedLine(text: text)
+                .id(text)
+                .transition(.asymmetric(
+                    insertion: .identity,
+                    removal: .opacity
+                ))
+        }
+        .animation(.easeOut(duration: 0.15), value: text)
+    }
+}
+
+/// One line of text uncovered from left to right behind a soft edge. With
+/// Reduce Motion on, it is simply shown.
+private struct RevealedLine: View {
+    let text: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isRevealed = false
+
+    private let softEdge: CGFloat = 48
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .mask(alignment: .leading) {
+                // The mask slides instead of resizing: the text keeps its
+                // layout, and only its visible part changes.
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        Color.black.frame(width: proxy.size.width)
+                        LinearGradient(
+                            colors: [.black, .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: softEdge)
+                    }
+                    .offset(x: isRevealed || reduceMotion
+                        ? 0
+                        : -(proxy.size.width + softEdge))
+                }
+            }
+            .onAppear {
+                // The short delay lets the previous caption fade out first.
+                withAnimation(.easeOut(duration: 0.7).delay(0.12)) {
+                    isRevealed = true
+                }
+            }
     }
 }
 
