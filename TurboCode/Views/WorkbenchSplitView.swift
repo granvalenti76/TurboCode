@@ -27,9 +27,11 @@ struct WorkbenchSplitView: View {
                 workbenchCanvas
                     .frame(minWidth: mainMinWidth, maxWidth: .infinity)
                     .layoutPriority(1)
-                    // Keep interactive chat text behind a nearly opaque edge
-                    // while preserving the sidebar's native toolbar material.
-                    .scrollEdgeEffectStyle(.hard, for: .top)
+                    // A soft edge lets the chat scroll under the transparent
+                    // Liquid Glass toolbar with a blurred fade and no divider
+                    // line. `.hard` would restore an opaque band with a rule,
+                    // at the cost of the transparent toolbar look.
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                     .background {
                         AppSurface.canvas
                             .ignoresSafeArea(edges: .top)
@@ -48,15 +50,11 @@ struct WorkbenchSplitView: View {
         }
         .navigationSplitViewStyle(.balanced)
         //.containerBackground(Color.white, for: .window)
-        .background(alignment: .top) {
-            HStack(spacing: 0) {
-                Color.clear
-                    .frame(width: chatStore.leftSidebarCollapsed ? 0 : sidebarWidth)
-                AppSurface.canvas
-            }
-            .frame(height: 52)
-            .ignoresSafeArea(edges: .top)
-        }
+        // The unified toolbar otherwise paints its own white titlebar band,
+        // which reads as a strip against the #FAFAFA canvas. Hiding it lets
+        // the canvas (which extends into the top safe area) show through, so
+        // only the Liquid Glass button groups float over the chat surface.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .sheet(isPresented: customProfilesPresented) {
             CustomProfilesSheet()
         }
