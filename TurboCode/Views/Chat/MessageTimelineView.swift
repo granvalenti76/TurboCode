@@ -424,8 +424,33 @@ struct TurnView: View {
 struct LiveReasoningBlock: View {
     let text: String
 
+    @Environment(ChatStore.self) private var chatStore
+    @State private var narrator = ReasoningNarrator()
+    @State private var isExpanded = false
+
+    /// Restarts narration when the visible chat changes, and stops it while
+    /// the full reasoning is open: the caption would only repeat it.
+    private struct NarrationID: Equatable {
+        let threadID: String?
+        let isExpanded: Bool
+    }
+
     var body: some View {
-        ReasoningDisclosure(text: text, isLive: true, textSize: 12)
+        ReasoningDisclosure(
+            text: text,
+            isLive: true,
+            textSize: 12,
+            caption: narrator.caption,
+            onExpansionChange: { isExpanded = $0 }
+        )
+        .task(id: NarrationID(
+            threadID: chatStore.activeThreadId,
+            isExpanded: isExpanded
+        )) {
+            await narrator.run {
+                isExpanded ? nil : chatStore.turnStatusContext()
+            }
+        }
     }
 }
 
@@ -435,6 +460,9 @@ struct ReasoningDisclosure: View {
     let text: String
     let isLive: Bool
     let textSize: CGFloat
+    /// On-device description of the live reasoning; nil shows the plain label.
+    var caption: String?
+    var onExpansionChange: (Bool) -> Void = { _ in }
 
     @State private var isExpanded = false
 
@@ -453,15 +481,22 @@ struct ReasoningDisclosure: View {
                         ReasoningWaveIndicator()
                             .transition(.opacity)
                     }
-                    Text("Reasoning")
+                    Text(caption ?? "Reasoning")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.tertiary)
                         .opacity(0.86)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.3), value: caption)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide reasoning" : "Show reasoning")
+            .accessibilityValue(caption ?? "")
+            .onChange(of: isExpanded) { _, expanded in
+                onExpansionChange(expanded)
+            }
 
             if isExpanded {
                 Text(formattedText(text))

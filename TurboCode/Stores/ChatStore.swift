@@ -113,7 +113,8 @@ public final class ChatStore {
 
     /// Nil when a side answer makes no sense: nothing is running, or the
     /// on-device model is the one working and cannot also be the observer.
-    private func turnStatusContext() -> TurnStatusContext? {
+    /// Also feeds the live reasoning caption, which has the same limits.
+    func turnStatusContext() -> TurnStatusContext? {
         guard busy, activeBackend != .foundationApple else { return nil }
         return TurnStatusContext(
             lastUserMessage: blocks.last { $0.kind == .user }?.text ?? "",
