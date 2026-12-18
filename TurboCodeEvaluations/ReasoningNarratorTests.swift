@@ -102,6 +102,14 @@ struct ReasoningNarratorTests {
         #expect((long?.count ?? .max) <= ReasoningCaptionPrompts.captionLimit + 1)
     }
 
+    @Test("Elapsed time reads as seconds, then minutes and padded seconds")
+    func elapsedTimeFormat() {
+        #expect(TurnElapsedFormat.string(seconds: -1) == "0s")
+        #expect(TurnElapsedFormat.string(seconds: 8.9) == "8s")
+        #expect(TurnElapsedFormat.string(seconds: 65) == "1m 05s")
+        #expect(TurnElapsedFormat.string(seconds: 754) == "12m 34s")
+    }
+
     @Test("A failed refresh keeps the previous caption")
     func failureKeepsPreviousCaption() async {
         let captioner = StubReasoningCaptioner(["Legge il codice", nil])

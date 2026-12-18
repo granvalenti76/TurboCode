@@ -478,6 +478,7 @@ struct LiveReasoningBlock: View {
             isLive: true,
             textSize: 12,
             caption: narrator.caption,
+            startedAt: chatStore.agentRuntimeProjectionStore.snapshot.turn?.startedAt,
             onExpansionChange: { isExpanded = $0 }
         )
         .task(id: NarrationID(
@@ -499,6 +500,8 @@ struct ReasoningDisclosure: View {
     let textSize: CGFloat
     /// On-device description of the live reasoning; nil shows the plain label.
     var caption: String?
+    /// Start of the running turn; nil hides the elapsed time.
+    var startedAt: Date?
     var onExpansionChange: (Bool) -> Void = { _ in }
 
     @State private var isExpanded = false
@@ -517,8 +520,9 @@ struct ReasoningDisclosure: View {
                     if isLive {
                         ReasoningWaveIndicator()
                             .transition(.opacity)
-                    }
-                    if isLive {
+                        if let startedAt {
+                            TurnElapsedLabel(startedAt: startedAt)
+                        }
                         LiveReasoningLabel(text: caption ?? "Reasoning")
                     } else {
                         Text("Reasoning")
@@ -555,6 +559,42 @@ struct ReasoningDisclosure: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Turn Elapsed Label
+
+/// Seconds since the running turn started, tools included.
+///
+/// The start comes from the runtime rather than from this view appearing, so
+/// leaving the chat and coming back does not restart the count. It sits
+/// before the caption: after it, every new caption would move the number.
+private struct TurnElapsedLabel: View {
+    let startedAt: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+            Text(TurnElapsedFormat.string(
+                seconds: context.date.timeIntervalSince(startedAt)
+            ))
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundStyle(.tertiary)
+            .fixedSize()
+        }
+        // A value that changes every second would be noise in VoiceOver.
+        .accessibilityHidden(true)
+    }
+}
+
+nonisolated enum TurnElapsedFormat {
+    /// "8s", then "1m 05s": seconds keep two digits past the first minute so
+    /// the label does not change width while counting.
+    static func string(seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        guard total >= 60 else { return "\(total)s" }
+        let remainder = total % 60
+        return "\(total / 60)m \(remainder < 10 ? "0" : "")\(remainder)s"
     }
 }
 
