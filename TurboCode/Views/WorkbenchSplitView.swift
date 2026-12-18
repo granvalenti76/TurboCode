@@ -160,25 +160,9 @@ struct WorkbenchSplitView: View {
                         : "Open editorial desk")
                 }
 
-                // These surfaces can remain open independently. Native toggles
-                // express their state without a custom selection background or
-                // the mutually exclusive behavior of a segmented picker.
-                Toggle(isOn: Binding(
-                    get: { chatStore.rightPanelMode == .activity },
-                    set: { isPresented in
-                        if isPresented != (chatStore.rightPanelMode == .activity) {
-                            chatStore.toggleRightPanel(.activity)
-                        }
-                    }
-                )) {
-                    Label("Delegated task activity", systemImage: "point.3.connected.trianglepath.dotted")
-                }
-                .toggleStyle(.button)
-                .labelStyle(.iconOnly)
-                .help(chatStore.rightPanelMode == .activity
-                    ? "Hide delegated task activity"
-                    : "Show delegated task activity")
-
+                // The terminal can remain open independently of the inspector.
+                // A native toggle expresses its state without a custom
+                // selection background.
                 if settings.projectTerminalEnabled {
                     Toggle(isOn: Binding(
                         get: { chatStore.terminalPresented },
@@ -217,6 +201,28 @@ struct WorkbenchSplitView: View {
                 .help(chatStore.activeThreadId == nil
                     ? "Start a conversation to inspect its transcript"
                     : "Show transcript")
+
+                // Delegated task activity opens in the right inspector, so it
+                // sits with the other inspector toggles rather than in the
+                // centre group. Delegation is not offered in Cowork sessions,
+                // so the toggle stays hidden there as before.
+                if chatStore.activeDomain != .cowork {
+                    Toggle(isOn: Binding(
+                        get: { chatStore.rightPanelMode == .activity },
+                        set: { isPresented in
+                            if isPresented != (chatStore.rightPanelMode == .activity) {
+                                chatStore.toggleRightPanel(.activity)
+                            }
+                        }
+                    )) {
+                        Label("Delegated task activity", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .help(chatStore.rightPanelMode == .activity
+                        ? "Hide delegated task activity"
+                        : "Show delegated task activity")
+                }
 
                 // Artifacts exist only for Cowork sessions, whose results live
                 // in the VM outbox rather than in a Mac workspace.
