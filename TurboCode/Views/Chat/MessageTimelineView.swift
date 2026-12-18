@@ -79,6 +79,7 @@ struct MessageTimelineView: View {
         }
         .scrollPosition($scrollPosition, anchor: .bottom)
         .scrollContentBackground(.hidden)
+        .overlay(alignment: .top) { TimelineTopFade() }
         .onScrollGeometryChange(
             for: TimelineScrollSnapshot.self,
             of: TimelineScrollSnapshot.init
@@ -403,6 +404,42 @@ func groupBlocks(_ blocks: [ChatBlock]) -> [Turn] {
 /// newly inserted tool block.
 private func turnID(for blocks: [ChatBlock], fallback: Int) -> String {
     blocks.first?.id ?? "turn-\(fallback)"
+}
+
+// MARK: - Timeline Top Fade
+
+/// Dissolves chat text into the canvas behind the transparent toolbar.
+///
+/// With the toolbar background hidden, the system's soft scroll edge is too
+/// faint to keep text from being cut sharply at the window edge or competing
+/// with the toolbar buttons. The gradient uses the canvas color, so it is
+/// invisible until text scrolls under it and never reads as a band.
+private struct TimelineTopFade: View {
+    /// How far the fade reaches below the toolbar. Short on purpose: the
+    /// first message of a chat rests just under it and must stay crisp.
+    private let reach: CGFloat = 12
+
+    var body: some View {
+        Color.clear
+            .frame(height: reach)
+            // Filling the safe area ties the fade to the real toolbar height
+            // instead of repeating that number here.
+            .background(
+                LinearGradient(
+                    stops: [
+                        .init(color: AppSurface.canvas, location: 0),
+                        .init(color: AppSurface.canvas.opacity(0.92), location: 0.4),
+                        .init(color: AppSurface.canvas.opacity(0.55), location: 0.7),
+                        .init(color: AppSurface.canvas.opacity(0), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                ignoresSafeAreaEdges: .top
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 // MARK: - TurnView — renders one user→assistant exchange

@@ -28,9 +28,9 @@ struct WorkbenchSplitView: View {
                     .frame(minWidth: mainMinWidth, maxWidth: .infinity)
                     .layoutPriority(1)
                     // A soft edge lets the chat scroll under the transparent
-                    // Liquid Glass toolbar with a blurred fade and no divider
-                    // line. `.hard` would restore an opaque band with a rule,
-                    // at the cost of the transparent toolbar look.
+                    // Liquid Glass toolbar with no divider line; `.hard` would
+                    // restore an opaque band with a rule. The visible fade
+                    // comes from TimelineTopFade in the chat timeline.
                     .scrollEdgeEffectStyle(.soft, for: .top)
                     .background {
                         AppSurface.canvas
