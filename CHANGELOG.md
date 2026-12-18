@@ -13,7 +13,8 @@ kept valid across turns and restarts, and effort chosen from the composer.
 Hosted providers now need only a key in Settings: Anthropic and DeepSeek
 models are picked from the account's own list, and the Anthropic context
 window is set there too. Tool calls with malformed arguments no longer end
-the turn.
+the turn. While a model reasons, the chat now says what it is considering
+and how long the turn has taken.
 
 ### Features
 
@@ -30,6 +31,16 @@ the turn.
   work for Anthropic chats, and the composer's Context gauge shows the last
   request's prompt against the window, so a chat can stay below Haiku's
   higher-priced tier past 100,000 tokens.
+- **Live reasoning captions**: while a model reasons, the Apple on-device
+  model describes in one short phrase what it is considering, beside a
+  small animated wave. Captions are never saved or sent to the working
+  model. When Apple Intelligence is unavailable, or the on-device model is
+  the one answering, the plain "Reasoning" label stays.
+- An elapsed time beside the live reasoning counts the whole turn, tools
+  included, and keeps counting when you switch chats.
+- The toolbar is transparent, and chat text fades out beneath its buttons.
+- The delegated task activity button moved to the group on the right, next
+  to the other inspector controls.
 - **DeepSeek model** lists the models the DeepSeek key can reach and
   writes the choice into `models.json`.
 - **Editorial Desk** is now optional and off by default, for existing users
@@ -63,6 +74,10 @@ the turn.
 - An Anthropic entry in `models.json` always uses the `anthropicThinking`
   transport, whatever the file says.
 - Anthropic is not offered as a delegated worker yet.
+- Reasoning captions refresh at most every 4 seconds, one request at a
+  time, and read only the start of the request and the latest reasoning.
+  Their language is left to the model. Reduce Motion stops the wave and
+  the caption reveal.
 - `~/.turbocode/offered-models.json` records which built-in hosted entries
   were already added. Deleting an id there restores its entry at the next
   launch. The local `llama` entry is always restored.
