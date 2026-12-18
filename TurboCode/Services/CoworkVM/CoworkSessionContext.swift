@@ -216,7 +216,7 @@ nonisolated enum CoworkAdmission: Equatable {
     case allowed
     case rejected(String)
 
-    static let codexMessage = "Studio sessions run in the Studio VM and cannot use Codex, which executes on this Mac. Choose an on-device, Llama, or DeepSeek profile."
+    static let codexMessage = "Studio sessions run in the Studio VM and cannot use Codex, which executes on this Mac. Choose an on-device, Llama, DeepSeek, or Anthropic profile."
     static let unavailableMessage = "Studio is not available. Enable and install it in Settings › Studio."
     static let independentTaskMessage = "Independent tasks are not available in Studio sessions yet."
 

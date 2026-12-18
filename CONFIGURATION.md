@@ -27,7 +27,8 @@ layout and opens a setup sheet instead of writing a default model catalog:
    shown but does not block setup.
 
 **Create and Start** writes `models.json` with the chosen server as the `llama`
-entry and the built-in DeepSeek entry, which stays unused until a key is added.
+entry and the built-in DeepSeek and Anthropic entries, which stay unused until
+a key is added.
 An existing `models.json` is never overwritten by this sheet.
 
 To start a llama-server with the recommended model and flags, see
@@ -49,6 +50,73 @@ model are kept; the display name follows the model only when the model
 changes. The file is re-read just before the write, so hand edits made while
 Settings was open are preserved.
 
+## Anthropic
+
+**Settings → Providers → Anthropic** stores the API key in the Keychain under
+the account `anthropic`; the built-in `anthropic` entry in `models.json` names
+it with `"credential": "anthropic"`. Existing catalogs gain the entry at the
+next launch, with `claude-haiku-5-5` as its model. The entry is added once:
+removing it from `models.json` keeps it removed (see
+[Built-in hosted entries](#built-in-hosted-entries)).
+
+Once a key is saved, **Anthropic model** in the same pane lists the models the
+key can use, read from Anthropic's `/v1/models`, and writes the choice into the
+entry's `modelName` and display name. The file is re-read just before the
+write. `contextWindowTokens` is not changed by the choice: it defaults to
+200,000 for Anthropic entries, and autocompaction runs at a percentage of it.
+**Context window** in the same section sets it to 50,000, 100,000, 150,000 or
+200,000, without the steps the model's `max_input_tokens` does not accept; a
+value written by hand stays listed. Choose it to bound cost: Claude Haiku 5.5
+charges a higher rate for a prompt past 100,000 tokens, so `100000` with the
+default 80% threshold compacts at about 80,000. Every turn resends the whole prompt, so the
+composer's **Session tokens** (the sum over turns) grows much faster than
+**Context**, which shows the last request's prompt against this value.
+
+The choice also writes the model's reasoning contract into the entry's
+`reasoningConfiguration`: `mode: requestEffortLevel` with the effort levels the
+catalog reports in `serverEffortLevels`, and `thinkingOffMode`, which says how
+Off is sent (`disabled` or `between_tools`) or that the model cannot turn
+thinking off (`unavailable`, which hides Off in the composer). Opening
+Providers re-reads the catalog and updates these fields when they differ, as
+llama-server levels are re-read from `/props`. The composer sends the chosen
+level as `output_config.effort`; with no choice the model's default applies.
+
+Requests use Anthropic's Messages API with `anthropic-version: 2026-10-21`,
+not its OpenAI-compatible endpoint. On that version `temperature` and `top_p`
+are rejected, so the entry's `temperature` is not sent. Thinking runs in
+adaptive mode with summaries shown in the reasoning view. Anthropic sessions
+keep every earlier turn, completed tool exchanges included, because signed
+thinking blocks are invalidated when history changes; this also keeps the
+prompt cache prefix stable.
+
+Debug builds append one line per Anthropic request to
+`~/.turbocode/diagnostics/anthropic-cache-usage.jsonl`: input tokens billed at
+the full rate, read from the cache and written to it, output tokens, tool
+calls, the stop reason, and `prefixDigest`, a short hash of the tools and
+system text. Only counts and the hash are written. Read tokens should grow
+from turn to turn; if they fall to zero while `prefixDigest` changes,
+something in the tools or system prompt varies between requests.
+
+## DeepSeek
+
+**Settings → Providers → DeepSeek** stores the API key in the Keychain under
+the account `deepseek`, named by the built-in `deepseek` entry. Once a key is
+saved, **DeepSeek model** lists the models DeepSeek's `/models` returns for
+the key and writes the choice into the entry's `modelName` and display name
+(derived from the id, such as "DeepSeek V4 Flash"). The file is re-read just
+before the write. The list carries no capabilities, so `contextWindowTokens`
+and `reasoningConfiguration` are left as they are; there is no context window
+control because DeepSeek bills every prompt at one rate.
+
+## Built-in hosted entries
+
+The DeepSeek and Anthropic entries are added to `models.json` once, by the
+setup sheet or at the first launch that knows them. Their ids are then listed
+in `~/.turbocode/offered-models.json`, and an entry removed from `models.json`
+is not added again. Delete an id from that file to have its entry restored at
+the next launch. The local `llama` entry is always restored, because profiles
+and the fallback runtime refer to it.
+
 ## Configuration Boundaries
 
 - `config.json` controls agent, orchestrator, execution, skill, and Git policies.
@@ -60,9 +128,12 @@ Never place credentials in a TurboCode JSON file.
 
 ## Composer profiles
 
-The composer lists On-device, Codex, Llama, and DeepSeek, followed by custom
-profiles. Each default opens a reasoning submenu for that destination; a
-provider-managed configuration uses Automatic. Choosing an option selects the
+The composer lists On-device, Codex, Llama, DeepSeek, and Anthropic, followed
+by custom profiles. Anthropic can be the model of a custom profile and of a
+delegating profile, but not a delegated worker yet, and its profiles have no
+greedy mode because the Messages API takes no sampling values. Each default
+opens a reasoning submenu for that destination; a provider-managed
+configuration uses Automatic. Choosing an option selects the
 profile and effort together. The retired On-Device Delegation entry is absent;
 selecting a profile also exits that mode in older conversations.
 
@@ -415,14 +486,17 @@ adapts the response to the request and its actual complexity. `concise` and
 `verifiesChanges` tells the agent to run the most focused available build or test
 after changing source code. It does not bypass execution permissions.
 
-`autoCompactThresholdPercent` compacts a local llama-server conversation before
+`autoCompactThresholdPercent` compacts a llama-server or Anthropic conversation before
 the next message once the previous turn filled at least that share of the
 context window. It accepts `0` (off) or a value from `50` to `95`; the default
 is `80`, and files without the key get it. The compaction is the same as
 `/compact`: the first request and the newest exchanges are kept whole, completed
 tool calls become one-line receipts, and raw tool output is dropped. It runs only
-between turns, never inside a running tool loop, and only with llama-server,
-because the context fill is measured against the `n_ctx` it reports in `/props`.
+between turns, never inside a running tool loop. The fill is measured against
+the `n_ctx` llama-server reports in `/props`, or for Anthropic against the
+entry's `contextWindowTokens`, using the prompt size the last request reported.
+The summary replays no earlier thinking, so Anthropic's signed thinking stays
+valid. Other providers report no fill and are not compacted.
 The same option is under **TurboCode > Settings > Agents > Context**.
 
 ## Orchestrator

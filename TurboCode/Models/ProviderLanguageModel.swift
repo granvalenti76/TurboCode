@@ -66,6 +66,27 @@ struct ProviderLanguageModel: LanguageModel {
             guard let url = URL(string: configuration.model.url) else {
                 throw ProviderModelError.invalidURL(configuration.model.url)
             }
+            // Anthropic speaks the Messages API, not Chat Completions, and
+            // authenticates with `x-api-key` instead of a Bearer token.
+            if configuration.model.provider == .anthropic {
+                guard let apiKey = configuration.credential.flatMap(CredentialStore.value(for:)),
+                      !apiKey.isEmpty else {
+                    throw ProviderModelError.missingCredential("Anthropic")
+                }
+                try await AnthropicMessagesClient(
+                    modelName: configuration.model.modelName,
+                    baseURL: configuration.model.url,
+                    apiKey: apiKey,
+                    sessionConfiguration: ModelRequestTransport.sessionConfiguration(),
+                    reasoningStreamRelay: model.reasoningStreamRelay,
+                    reasoning: AnthropicReasoning(
+                        directive: configuration.model.reasoningConfiguration
+                            .requestDirective(for: configuration.reasoningEffort),
+                        offMode: configuration.model.reasoningConfiguration.thinkingOffMode
+                    )
+                ).respond(to: request, streamingInto: channel)
+                return
+            }
 
             var headers: [String: String] = [:]
             // Provider authentication is intentionally request-scoped. This
@@ -150,10 +171,12 @@ nonisolated enum ModelRequestTransport {
 
 private enum ProviderModelError: LocalizedError {
     case invalidURL(String)
+    case missingCredential(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidURL(let value): "Invalid model URL: \(value)"
+        case .missingCredential(let name): "No \(name) API key is stored. Add it in Settings > Providers."
         }
     }
 }

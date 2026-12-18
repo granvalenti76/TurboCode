@@ -161,6 +161,27 @@ struct LocalAutoCompactionTests {
             backend: .foundationApple, usage: atThreshold, thresholdPercent: 80))
     }
 
+    @Test("Anthropic conversations compact on the fill their usage reports")
+    func anthropicCompactsOnReportedFill() throws {
+        let atThreshold = LlamaContextUsage(usedTokens: 80_000, contextSize: 100_000)
+        #expect(SessionRebuildHistory.shouldAutoCompact(
+            backend: .premium, provider: .anthropic, usage: atThreshold, thresholdPercent: 80))
+        // DeepSeek shares the premium backend but reports no fill to compact on.
+        #expect(!SessionRebuildHistory.shouldAutoCompact(
+            backend: .premium, provider: .deepseek, usage: atThreshold, thresholdPercent: 80))
+        #expect(SessionRebuildHistory.supportsSummaryCompaction(backend: .premium, provider: .anthropic))
+        #expect(!SessionRebuildHistory.supportsSummaryCompaction(backend: .codex, provider: nil))
+
+        var model = try #require(RemoteModelConfig.defaults.first { $0.provider == .anthropic })
+        model.contextWindowTokens = 100_000
+        let context = try #require(SessionRebuildHistory.providerContextUsage(inputTokens: 16_543, model: model))
+        #expect(context.usedTokens == 16_543)
+        #expect(context.contextSize == 100_000)
+        let deepseek = RemoteModelConfig.defaults.first { $0.provider == .deepseek }
+        #expect(SessionRebuildHistory.providerContextUsage(inputTokens: 16_543, model: deepseek) == nil)
+        #expect(SessionRebuildHistory.providerContextUsage(inputTokens: 0, model: model) == nil)
+    }
+
     @Test("The threshold defaults to 80 percent and rejects values outside the range")
     func thresholdDefaultsAndValidation() throws {
         let decoded = try JSONDecoder().decode(

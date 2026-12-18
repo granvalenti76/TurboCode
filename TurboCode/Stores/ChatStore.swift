@@ -113,7 +113,8 @@ public final class ChatStore {
 
     /// Nil when a side answer makes no sense: nothing is running, or the
     /// on-device model is the one working and cannot also be the observer.
-    private func turnStatusContext() -> TurnStatusContext? {
+    /// Also feeds the live reasoning caption, which has the same limits.
+    func turnStatusContext() -> TurnStatusContext? {
         guard busy, activeBackend != .foundationApple else { return nil }
         return TurnStatusContext(
             lastUserMessage: blocks.last { $0.kind == .user }?.text ?? "",
@@ -1326,12 +1327,15 @@ public final class ChatStore {
         }
     }
 
-    /// Compacts only the active local Llama conversation. Apple on-device
-    /// compaction has its own automatic path and is intentionally untouched.
+    /// Compacts the active local Llama or Anthropic conversation. Apple
+    /// on-device compaction has its own automatic path and is untouched.
     func compactContext() async {
         guard !busy else { return }
-        guard activeBackend == .llamaServer else {
-            error = "/compact is available only for local Llama models."
+        guard SessionRebuildHistory.supportsSummaryCompaction(
+            backend: activeBackend,
+            provider: modelRuntimeStore.activeRemoteModel?.provider
+        ) else {
+            error = "/compact is available only for local Llama and Anthropic models."
             return
         }
 

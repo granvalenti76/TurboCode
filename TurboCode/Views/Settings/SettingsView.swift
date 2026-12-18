@@ -7,8 +7,16 @@ struct EditorialDeskSettingsView: View {
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
+        @Bindable var s = settings
         Form {
             SettingsPaneHeader(section: .editorialDesk)
+
+            Section {
+                Toggle(isOn: $s.editorialDeskEnabled) {
+                    Text("Enable Editorial Desk")
+                    Text("Adds a toolbar button and file actions for writing articles in the current workspace.")
+                }
+            }
 
             Section("Sections") {
                 if settings.editorialDeskCatalog.sections.isEmpty {
@@ -58,6 +66,7 @@ struct EditorialDeskSettingsView: View {
                     Label("Add Section", systemImage: "plus")
                 }
             }
+            .disabled(!settings.editorialDeskEnabled)
 
             Section("Article Types") {
                 if settings.editorialDeskCatalog.types.isEmpty {
@@ -114,6 +123,7 @@ struct EditorialDeskSettingsView: View {
                     Label("Add Article Type", systemImage: "plus")
                 }
             }
+            .disabled(!settings.editorialDeskEnabled)
         }
         .formStyle(.grouped)
     }
@@ -575,41 +585,235 @@ struct ProviderSettingsView: View {
         return Form {
             SettingsPaneHeader(section: .providers)
             LocalServerSettingsSection()
-            Section("DeepSeek") {
-                SecureField("API Key", text: s.deepseekAPIKey)
-                    .textFieldStyle(.roundedBorder)
-
-                Label(
-                    settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
-                        ? "Configured"
-                        : "Not configured",
-                    systemImage: settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
-                        ? "checkmark.circle"
-                        : "key.slash"
-                )
-                .foregroundStyle(
-                    settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
-                        ? Color.green
-                        : Color.secondary
-                )
-
-                if let error = settings.credentialError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                }
+            providerKeySection(
+                "DeepSeek",
+                key: s.deepseekAPIKey,
+                configured: settings.deepSeekCredentialConfigured || !settings.deepseekAPIKey.isEmpty
+            )
+            if settings.deepSeekCredentialConfigured, settings.deepSeekModelRecord != nil {
+                DeepSeekModelPickerSection()
+            }
+            providerKeySection(
+                "Anthropic",
+                key: s.anthropicAPIKey,
+                configured: settings.anthropicCredentialConfigured || !settings.anthropicAPIKey.isEmpty
+            )
+            if settings.anthropicCredentialConfigured, settings.anthropicModelRecord != nil {
+                AnthropicModelPickerSection()
+            }
+            // A Keychain failure belongs to the last field edited; one row
+            // after both sections avoids repeating it under each provider.
+            if let error = settings.credentialError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)
         .task {
-            settings.loadDeepSeekCredentialForSettings()
+            settings.loadProviderCredentialsForSettings()
+        }
+        .task(id: settings.anthropicAPIKey) {
+            // Runs when the pane opens and after the Anthropic key changes,
+            // debounced like the reload below so a half-typed key is never
+            // sent to the API.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            if await settings.refreshAnthropicModels() {
+                await chatStore.reloadRemoteModels()
+            }
         }
         .task(id: settings.deepseekAPIKey) {
+            // Same debounce as the Anthropic catalog: a half-typed key is
+            // never sent to DeepSeek.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await settings.refreshDeepSeekModels()
+        }
+        .task(id: [settings.deepseekAPIKey, settings.anthropicAPIKey]) {
             // Key entry mutates on every keystroke. Debouncing keeps provider
             // catalog refresh explicit and prevents rebuilding a model session
             // for intermediate credential values SwiftUI immediately replaces.
+            // One task for both fields keeps opening the pane to one reload.
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             await chatStore.reloadRemoteModels()
+        }
+    }
+
+    /// One provider's key field and its Keychain state. The field replaces the
+    /// stored secret and never shows it; "Configured" reflects the Keychain.
+    private func providerKeySection(
+        _ title: String,
+        key: Binding<String>,
+        configured: Bool
+    ) -> some View {
+        Section(title) {
+            SecureField("API Key", text: key)
+                .textFieldStyle(.roundedBorder)
+
+            Label(
+                configured ? "Configured" : "Not configured",
+                systemImage: configured ? "checkmark.circle" : "key.slash"
+            )
+            .foregroundStyle(configured ? Color.green : Color.secondary)
+        }
+    }
+}
+
+/// Chooses which Anthropic model the `anthropic` record of `models.json`
+/// uses, from the account's own catalog, and the window its compaction
+/// measures against. Shown only once a key is stored and the record exists;
+/// the record itself is never created here.
+private struct AnthropicModelPickerSection: View {
+    @Environment(SettingsStore.self) private var settings
+    @Environment(ChatStore.self) private var chatStore
+    @State private var selectionError: String?
+
+    var body: some View {
+        let current = settings.anthropicModelRecord?.modelName ?? ""
+        Section("Anthropic model") {
+            HStack {
+                Picker("Model", selection: Binding(
+                    get: { current },
+                    set: { select($0) }
+                )) {
+                    // A saved model missing from the catalog stays visible,
+                    // so a retired or mistyped name is not silently replaced.
+                    if !settings.anthropicModels.contains(where: { $0.id == current }) {
+                        Text(settings.anthropicModels.isEmpty ? current : "\(current) (unavailable)")
+                            .tag(current)
+                    }
+                    ForEach(settings.anthropicModels) { model in
+                        Text(model.displayName).tag(model.id)
+                    }
+                }
+                .disabled(settings.anthropicModels.isEmpty || chatStore.busy)
+
+                Button {
+                    Task {
+                        if await settings.refreshAnthropicModels() {
+                            await chatStore.reloadRemoteModels()
+                        }
+                    }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .help("Reload the models available to this API key")
+                .disabled(settings.isRefreshingAnthropicModels)
+            }
+
+            // Discrete steps, as for the compaction threshold: every change
+            // rebuilds the model session.
+            if let record = settings.anthropicModelRecord {
+                Picker("Context window", selection: Binding(
+                    get: { record.contextWindowTokens },
+                    set: { setContextWindow($0) }
+                )) {
+                    ForEach(contextWindowChoices(for: record), id: \.self) { tokens in
+                        Text(tokens.formatted()).tag(tokens)
+                    }
+                }
+                .disabled(chatStore.busy)
+                Text("Automatic compaction keeps each request below this size. Haiku bills prompts above 100,000 tokens at a higher rate.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let error = selectionError ?? settings.anthropicCatalogError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func contextWindowChoices(for record: RemoteModelConfig) -> [Int] {
+        SettingsStore.anthropicContextWindowChoices(
+            current: record.contextWindowTokens,
+            maxInputTokens: settings.anthropicModels
+                .first { $0.id == record.modelName }?.maxInputTokens
+        )
+    }
+
+    private func setContextWindow(_ tokens: Int) {
+        guard tokens != settings.anthropicModelRecord?.contextWindowTokens else { return }
+        do {
+            try settings.setAnthropicContextWindow(tokens)
+            selectionError = nil
+            Task { await chatStore.reloadRemoteModels() }
+        } catch {
+            selectionError = error.localizedDescription
+        }
+    }
+
+    private func select(_ id: String) {
+        guard id != settings.anthropicModelRecord?.modelName else { return }
+        do {
+            try settings.selectAnthropicModel(id)
+            selectionError = nil
+            Task { await chatStore.reloadRemoteModels() }
+        } catch {
+            selectionError = error.localizedDescription
+        }
+    }
+}
+
+/// Chooses which DeepSeek model the `deepseek` record of `models.json` uses,
+/// from the account's list. No context window here: DeepSeek bills every
+/// prompt at one rate, so the record's window needs no user bound. Its own
+/// type rather than a shared picker, so each provider keeps its own rules.
+private struct DeepSeekModelPickerSection: View {
+    @Environment(SettingsStore.self) private var settings
+    @Environment(ChatStore.self) private var chatStore
+    @State private var selectionError: String?
+
+    var body: some View {
+        let current = settings.deepSeekModelRecord?.modelName ?? ""
+        Section("DeepSeek model") {
+            HStack {
+                Picker("Model", selection: Binding(
+                    get: { current },
+                    set: { select($0) }
+                )) {
+                    // A saved model missing from the list stays visible, so a
+                    // retired or mistyped name is not silently replaced.
+                    if !settings.deepSeekModels.contains(where: { $0.id == current }) {
+                        Text(settings.deepSeekModels.isEmpty ? current : "\(current) (unavailable)")
+                            .tag(current)
+                    }
+                    ForEach(settings.deepSeekModels) { model in
+                        Text(model.displayName).tag(model.id)
+                    }
+                }
+                .disabled(settings.deepSeekModels.isEmpty || chatStore.busy)
+
+                Button {
+                    Task { await settings.refreshDeepSeekModels() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .help("Reload the models available to this API key")
+                .disabled(settings.isRefreshingDeepSeekModels)
+            }
+
+            if let error = selectionError ?? settings.deepSeekCatalogError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func select(_ id: String) {
+        guard id != settings.deepSeekModelRecord?.modelName else { return }
+        do {
+            try settings.selectDeepSeekModel(id)
+            selectionError = nil
+            Task { await chatStore.reloadRemoteModels() }
+        } catch {
+            selectionError = error.localizedDescription
         }
     }
 }
@@ -673,7 +877,7 @@ struct AgentBehaviorSettingsView: View {
                         }
                     }
                 }
-                Text("Local llama-server only. Before the next message, TurboCode replaces the conversation with the same summary as /compact.")
+                Text("llama-server and Anthropic. Before the next message, TurboCode replaces the conversation with the same summary as /compact.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

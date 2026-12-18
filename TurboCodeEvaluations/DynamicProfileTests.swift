@@ -545,10 +545,15 @@ struct DynamicProfileTests {
 
     @Test("Profile option families enforce supported coordinator routes")
     func profileOptionFamiliesAreScoped() {
-        #expect(ProfileBaseModelID.builtInCases == [.onDevice, .llama, .deepseek, .codex])
-        #expect(ProfileBaseModelID.coordinatorCases == [.onDevice, .llama, .deepseek, .codex])
+        #expect(ProfileBaseModelID.builtInCases == [.onDevice, .llama, .deepseek, .anthropic, .codex])
+        #expect(ProfileBaseModelID.coordinatorCases == [.onDevice, .llama, .deepseek, .anthropic, .codex])
         #expect(ProfileBaseModelID.workerCases == [.onDevice, .llama, .deepseek])
         #expect(!ProfileBaseModelID.workerCases.contains(.codex))
+        // Anthropic needs append-only history, not yet checked for workers.
+        #expect(!ProfileBaseModelID.workerCases.contains(.anthropic))
+        #expect(!ProfileBaseModelID.anthropic.supportsGreedyMode)
+        #expect(ProfileBaseModelID.anthropic.remoteModelID == "anthropic")
+        #expect(ComposerProfileMenu.defaults.last == .anthropic)
     }
 
     @Test("Retired PCC overrides are hidden from the profile store")

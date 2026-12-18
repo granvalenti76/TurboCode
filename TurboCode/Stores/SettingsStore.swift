@@ -35,6 +35,14 @@ public final class SettingsStore {
         didSet { UserDefaults.standard.set(projectTerminalEnabled, forKey: Self.projectTerminalKey) }
     }
     nonisolated static let projectTerminalKey = "projectTerminalEnabled"
+    /// Offers Editorial Desk in the toolbar, file previews, and file lists.
+    /// Off by default because most users never write articles here. It only
+    /// hides the ways in: drafts, the catalog, and publication receipts stay,
+    /// and an open desk is not closed because it may hold unsaved text.
+    public var editorialDeskEnabled = false {
+        didSet { UserDefaults.standard.set(editorialDeskEnabled, forKey: Self.editorialDeskKey) }
+    }
+    nonisolated static let editorialDeskKey = "editorialDeskEnabled"
     /// Posts a system notification when a reply finishes while TurboCode is
     /// in the background or another chat is on screen. On by default: it is
     /// the only signal that a background reply is done.
@@ -92,25 +100,46 @@ public final class SettingsStore {
         remoteModels.first(where: { $0.id == agentTuning.orchestrator.delegateModelID })
     }
 
-    public var openaiAPIKey: String = ""
-    public var openaiBaseURL: String = ""
-    public var anthropicAPIKey: String = ""
-    public var anthropicBaseURL: String = ""
     public private(set) var deepSeekCredentialConfigured = false
     public var deepseekAPIKey: String = "" {
         didSet {
             guard !isLoadingCredentials else { return }
-            do {
-                try CredentialStore.set(deepseekAPIKey, for: "deepseek")
-                deepSeekCredentialConfigured = !deepseekAPIKey.isEmpty
-                credentialError = nil
-                reloadRemoteModels()
-            } catch {
-                credentialError = error.localizedDescription
+            if let configured = saveProviderKey(deepseekAPIKey, account: "deepseek") {
+                deepSeekCredentialConfigured = configured
             }
         }
     }
+    /// Keychain account the Anthropic model records name in `credential`.
+    nonisolated static let anthropicCredentialAccount = "anthropic"
+    public private(set) var anthropicCredentialConfigured = false
+    /// Entry field for replacing the Anthropic key, written per keystroke like
+    /// the DeepSeek field. The endpoint is not a setting: it lives in
+    /// `models.json` together with the model name.
+    public var anthropicAPIKey: String = "" {
+        didSet {
+            guard !isLoadingCredentials else { return }
+            if let configured = saveProviderKey(anthropicAPIKey, account: Self.anthropicCredentialAccount) {
+                anthropicCredentialConfigured = configured
+            }
+        }
+    }
+    /// Last Keychain failure from either provider field.
     public private(set) var credentialError: String?
+
+    /// Writes a provider key, or deletes it when the field is emptied, then
+    /// reloads the model catalog so availability follows the Keychain.
+    /// Returns whether a key is now stored, or nil when the write failed.
+    private func saveProviderKey(_ key: String, account: String) -> Bool? {
+        do {
+            try CredentialStore.set(key, for: account)
+            credentialError = nil
+            reloadRemoteModels()
+            return !key.isEmpty
+        } catch {
+            credentialError = error.localizedDescription
+            return nil
+        }
+    }
 
     /// Whether a Brave Search key is saved. Observed by the home connector
     /// row, which shows the Web Search switch only when the key exists. The
@@ -199,8 +228,9 @@ public final class SettingsStore {
         } else {
             maxChatWidth = savedMaxWidth == 0 ? 1440.0 : savedMaxWidth
         }
-        // Absent means off: existing users also start without the button.
+        // Absent means off: existing users also start without these buttons.
         projectTerminalEnabled = defaults.bool(forKey: Self.projectTerminalKey)
+        editorialDeskEnabled = defaults.bool(forKey: Self.editorialDeskKey)
         // Absent means on, for existing users too.
         replyNotificationsEnabled = defaults.object(forKey: Self.replyNotificationsKey) as? Bool ?? true
         replyNotificationExcerptEnabled =
@@ -218,7 +248,7 @@ public final class SettingsStore {
     /// The existing secret stays in the Keychain and is never copied into the
     /// observable settings model. The field is intentionally an entry field
     /// for replacing the secret, not a mirror of the stored credential.
-    public func loadDeepSeekCredentialForSettings() {
+    public func loadProviderCredentialsForSettings() {
         guard !isLoadingCredentials else { return }
         isLoadingCredentials = true
         let defaults = UserDefaults.standard
@@ -230,6 +260,10 @@ public final class SettingsStore {
         }
         deepseekAPIKey = ""
         deepSeekCredentialConfigured = CredentialStore.contains(account: "deepseek")
+        anthropicAPIKey = ""
+        anthropicCredentialConfigured = CredentialStore.contains(
+            account: Self.anthropicCredentialAccount
+        )
         isLoadingCredentials = false
         credentialError = nil
     }
@@ -245,6 +279,171 @@ public final class SettingsStore {
 
     func updateRemoteModelDisplayName(_ name: String, for id: String) throws {
         remoteModels = try TurboCodeConfig.shared.updateRemoteModelDisplayName(name, for: id)
+    }
+
+    // MARK: Anthropic model catalog
+
+    /// Models the account can use, from the last successful refresh. Kept in
+    /// memory only: `models.json` stores the chosen model, not the catalog.
+    private(set) var anthropicModels: [AnthropicModelDescriptor] = []
+    public private(set) var anthropicCatalogError: String?
+    public private(set) var isRefreshingAnthropicModels = false
+
+    /// The record the Providers picker edits. With several Anthropic records
+    /// the first one is the built-in default; the others are edited by hand.
+    public var anthropicModelRecord: RemoteModelConfig? {
+        remoteModels.first { $0.provider == .anthropic }
+    }
+
+    /// Reloads the catalog with the stored key. The secret is read here, off
+    /// the view, only because the user opened Providers or asked to refresh.
+    ///
+    /// When the record's model reports different reasoning capabilities than
+    /// `models.json` holds (a record written before this existed, or a model
+    /// whose levels changed), the record is brought in line, as llama-server
+    /// levels are re-read from `/props`. Returns whether `models.json` changed,
+    /// so the caller can reload the chat runtime.
+    @discardableResult
+    func refreshAnthropicModels() async -> Bool {
+        guard let record = anthropicModelRecord,
+              let key = record.credential.flatMap(CredentialStore.value(for:)),
+              !key.isEmpty else {
+            anthropicModels = []
+            anthropicCatalogError = nil
+            return false
+        }
+        isRefreshingAnthropicModels = true
+        defer { isRefreshingAnthropicModels = false }
+        do {
+            anthropicModels = try await AnthropicModelCatalogClient(
+                baseURL: record.url,
+                apiKey: key
+            ).fetchModels()
+            anthropicCatalogError = nil
+        } catch is CancellationError {
+            return false
+        } catch {
+            anthropicCatalogError = error.localizedDescription
+            return false
+        }
+        return syncAnthropicReasoning()
+    }
+
+    private func syncAnthropicReasoning() -> Bool {
+        guard let record = anthropicModelRecord,
+              let model = anthropicModels.first(where: { $0.id == record.modelName }) else { return false }
+        let expected = model.reasoningConfiguration
+        let current = record.reasoningConfiguration
+        guard current.mode != expected.mode
+                || current.serverEffortLevels != expected.serverEffortLevels
+                || current.thinkingOffMode != expected.thinkingOffMode else { return false }
+        do {
+            remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
+                record.modelName,
+                displayName: record.name,
+                reasoningConfiguration: expected,
+                for: record.id
+            )
+            return true
+        } catch {
+            anthropicCatalogError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Writes the chosen model into the Anthropic record of `models.json`.
+    /// Callers reload the chat runtime afterwards, as for a key change.
+    func selectAnthropicModel(_ id: String) throws {
+        guard let record = anthropicModelRecord,
+              let model = anthropicModels.first(where: { $0.id == id }) else {
+            throw SettingsStoreError.remoteModelUnavailable
+        }
+        remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
+            model.id,
+            displayName: model.displayName,
+            reasoningConfiguration: model.reasoningConfiguration,
+            for: record.id
+        )
+    }
+
+    // MARK: DeepSeek model catalog
+
+    /// Models the DeepSeek account lists, from the last successful refresh.
+    /// In memory only, like the Anthropic catalog.
+    private(set) var deepSeekModels: [DeepSeekModelDescriptor] = []
+    public private(set) var deepSeekCatalogError: String?
+    public private(set) var isRefreshingDeepSeekModels = false
+
+    /// The record the DeepSeek picker edits: the first DeepSeek record, the
+    /// built-in default; any other is edited by hand.
+    public var deepSeekModelRecord: RemoteModelConfig? {
+        remoteModels.first { $0.provider == .deepseek }
+    }
+
+    /// Reloads the list with the stored key, read only because the user
+    /// opened Providers or asked to refresh. Unlike Anthropic, DeepSeek lists
+    /// no capabilities, so the record's reasoning contract is never touched.
+    func refreshDeepSeekModels() async {
+        guard let record = deepSeekModelRecord,
+              let key = record.credential.flatMap(CredentialStore.value(for:)),
+              !key.isEmpty else {
+            deepSeekModels = []
+            deepSeekCatalogError = nil
+            return
+        }
+        isRefreshingDeepSeekModels = true
+        defer { isRefreshingDeepSeekModels = false }
+        do {
+            deepSeekModels = try await DeepSeekModelCatalogClient(
+                baseURL: record.url,
+                apiKey: key
+            ).fetchModels()
+            deepSeekCatalogError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            deepSeekCatalogError = error.localizedDescription
+        }
+    }
+
+    /// Writes the chosen model into the DeepSeek record of `models.json`,
+    /// keeping its window and reasoning settings. Callers reload the chat
+    /// runtime afterwards, as for a key change.
+    func selectDeepSeekModel(_ id: String) throws {
+        guard let record = deepSeekModelRecord,
+              let model = deepSeekModels.first(where: { $0.id == id }) else {
+            throw SettingsStoreError.remoteModelUnavailable
+        }
+        remoteModels = try TurboCodeConfig.shared.updateRemoteModelName(
+            model.id,
+            displayName: model.displayName,
+            for: record.id
+        )
+    }
+
+    /// Window sizes the Anthropic section offers. 100,000 is listed because
+    /// Haiku bills a prompt above it at a higher tier; autocompaction runs at
+    /// a percentage of the chosen value, so it bounds every request's cost.
+    nonisolated static let anthropicContextWindowSteps = [50_000, 100_000, 150_000, 200_000]
+
+    /// The steps the model accepts, plus the saved value so a hand-written
+    /// window stays visible instead of being silently replaced.
+    nonisolated static func anthropicContextWindowChoices(
+        current: Int,
+        maxInputTokens: Int?
+    ) -> [Int] {
+        var choices = anthropicContextWindowSteps.filter { $0 <= (maxInputTokens ?? .max) }
+        if !choices.contains(current) { choices.append(current) }
+        return choices.sorted()
+    }
+
+    /// Writes the chosen window into the Anthropic record of `models.json`.
+    /// Callers reload the chat runtime afterwards, as for a model change.
+    func setAnthropicContextWindow(_ tokens: Int) throws {
+        guard let record = anthropicModelRecord else {
+            throw SettingsStoreError.remoteModelUnavailable
+        }
+        remoteModels = try TurboCodeConfig.shared.updateRemoteContextWindow(tokens, for: record.id)
     }
 
     /// Points the local model at a server chosen in Settings → Providers.
@@ -311,6 +510,7 @@ public final class SettingsStore {
         defaults.set(fontSize, forKey: "fontSize")
         defaults.set(maxChatWidth, forKey: "maxChatWidth")
         defaults.set(projectTerminalEnabled, forKey: Self.projectTerminalKey)
+        defaults.set(editorialDeskEnabled, forKey: Self.editorialDeskKey)
         defaults.set(replyNotificationsEnabled, forKey: Self.replyNotificationsKey)
         defaults.set(replyNotificationExcerptEnabled, forKey: Self.replyNotificationExcerptKey)
     }

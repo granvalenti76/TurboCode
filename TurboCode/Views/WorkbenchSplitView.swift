@@ -27,9 +27,11 @@ struct WorkbenchSplitView: View {
                 workbenchCanvas
                     .frame(minWidth: mainMinWidth, maxWidth: .infinity)
                     .layoutPriority(1)
-                    // Keep interactive chat text behind a nearly opaque edge
-                    // while preserving the sidebar's native toolbar material.
-                    .scrollEdgeEffectStyle(.hard, for: .top)
+                    // A soft edge lets the chat scroll under the transparent
+                    // Liquid Glass toolbar with no divider line; `.hard` would
+                    // restore an opaque band with a rule. The visible fade
+                    // comes from TimelineTopFade in the chat timeline.
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                     .background {
                         AppSurface.canvas
                             .ignoresSafeArea(edges: .top)
@@ -48,15 +50,11 @@ struct WorkbenchSplitView: View {
         }
         .navigationSplitViewStyle(.balanced)
         //.containerBackground(Color.white, for: .window)
-        .background(alignment: .top) {
-            HStack(spacing: 0) {
-                Color.clear
-                    .frame(width: chatStore.leftSidebarCollapsed ? 0 : sidebarWidth)
-                AppSurface.canvas
-            }
-            .frame(height: 52)
-            .ignoresSafeArea(edges: .top)
-        }
+        // The unified toolbar otherwise paints its own white titlebar band,
+        // which reads as a strip against the #FAFAFA canvas. Hiding it lets
+        // the canvas (which extends into the top safe area) show through, so
+        // only the Liquid Glass button groups float over the chat surface.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .sheet(isPresented: customProfilesPresented) {
             CustomProfilesSheet()
         }
@@ -149,36 +147,22 @@ struct WorkbenchSplitView: View {
                 // workspace, so a Cowork session leaves the centre empty; its
                 // shared folder is chosen in the composer footer instead.
                 if chatStore.activeDomain != .cowork {
-                Button {
-                    chatStore.presentEditorialDesk()
-                } label: {
-                    Label("Editorial desk", systemImage: "doc.richtext")
-                }
-                .labelStyle(.iconOnly)
-                .disabled(chatStore.workspaceRoot.isEmpty)
-                .help(chatStore.workspaceRoot.isEmpty
-                    ? "Choose a workspace to open the editorial desk"
-                    : "Open editorial desk")
-
-                // These surfaces can remain open independently. Native toggles
-                // express their state without a custom selection background or
-                // the mutually exclusive behavior of a segmented picker.
-                Toggle(isOn: Binding(
-                    get: { chatStore.rightPanelMode == .activity },
-                    set: { isPresented in
-                        if isPresented != (chatStore.rightPanelMode == .activity) {
-                            chatStore.toggleRightPanel(.activity)
-                        }
+                if settings.editorialDeskEnabled {
+                    Button {
+                        chatStore.presentEditorialDesk()
+                    } label: {
+                        Label("Editorial desk", systemImage: "doc.richtext")
                     }
-                )) {
-                    Label("Delegated task activity", systemImage: "point.3.connected.trianglepath.dotted")
+                    .labelStyle(.iconOnly)
+                    .disabled(chatStore.workspaceRoot.isEmpty)
+                    .help(chatStore.workspaceRoot.isEmpty
+                        ? "Choose a workspace to open the editorial desk"
+                        : "Open editorial desk")
                 }
-                .toggleStyle(.button)
-                .labelStyle(.iconOnly)
-                .help(chatStore.rightPanelMode == .activity
-                    ? "Hide delegated task activity"
-                    : "Show delegated task activity")
 
+                // The terminal can remain open independently of the inspector.
+                // A native toggle expresses its state without a custom
+                // selection background.
                 if settings.projectTerminalEnabled {
                     Toggle(isOn: Binding(
                         get: { chatStore.terminalPresented },
@@ -217,6 +201,28 @@ struct WorkbenchSplitView: View {
                 .help(chatStore.activeThreadId == nil
                     ? "Start a conversation to inspect its transcript"
                     : "Show transcript")
+
+                // Delegated task activity opens in the right inspector, so it
+                // sits with the other inspector toggles rather than in the
+                // centre group. Delegation is not offered in Cowork sessions,
+                // so the toggle stays hidden there as before.
+                if chatStore.activeDomain != .cowork {
+                    Toggle(isOn: Binding(
+                        get: { chatStore.rightPanelMode == .activity },
+                        set: { isPresented in
+                            if isPresented != (chatStore.rightPanelMode == .activity) {
+                                chatStore.toggleRightPanel(.activity)
+                            }
+                        }
+                    )) {
+                        Label("Delegated task activity", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .help(chatStore.rightPanelMode == .activity
+                        ? "Hide delegated task activity"
+                        : "Show delegated task activity")
+                }
 
                 // Artifacts exist only for Cowork sessions, whose results live
                 // in the VM outbox rather than in a Mac workspace.

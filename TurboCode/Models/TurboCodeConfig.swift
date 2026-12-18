@@ -282,6 +282,10 @@ public final class TurboCodeConfig {
       reference `"credential": "deepseek"`.
     - If DeepSeek is disabled in the model menu, ask the user to verify that the
       key has been entered in Provider Settings.
+    - Anthropic works the same way: **TurboCode > Settings > Providers >
+      Anthropic** stores the key in the Keychain under `"credential":
+      "anthropic"`. Once a key is saved, **Anthropic model** in the same pane
+      lists the models the key can use and writes the choice to `models.json`.
     """
 
     private static let contextPolicySkillMarker =
@@ -299,8 +303,10 @@ public final class TurboCodeConfig {
 
     DeepSeek thinking is a transport-level exception because its API requires
     complete reasoning and tool-call turns to be sent back in later requests.
-    TurboCode preserves and normalizes those wire messages only for DeepSeek; this
-    exception must not weaken completed-tool-call dropping for other models.
+    Anthropic is the second exception: its signed thinking blocks are
+    invalidated when earlier turns change, so its history stays append-only.
+    These exceptions must not weaken completed-tool-call dropping for other
+    models.
     """
 
     private static let productScopeSkillMarker =
@@ -601,6 +607,7 @@ public final class TurboCodeConfig {
             models.insert(localModel, at: 0)
         }
         try saveRemoteModels(models)
+        try recordOfferedHostedModels()
         return models
     }
 
@@ -619,6 +626,53 @@ public final class TurboCodeConfig {
         return models
     }
 
+    /// Points a record at another provider model, chosen from the provider's
+    /// own catalog. Reloads before writing for the same reason as the
+    /// display-name edit. The display name follows the choice so the menu does
+    /// not keep naming the previous model; `contextWindowTokens` is left
+    /// alone because it bounds what each turn bills, which the user sets.
+    func updateRemoteModelName(
+        _ modelName: String,
+        displayName: String,
+        reasoningConfiguration: RemoteReasoningConfiguration? = nil,
+        for id: String
+    ) throws -> [RemoteModelConfig] {
+        let loaded = try loadRemoteModels()
+        var models = loaded.isEmpty ? RemoteModelConfig.defaults : loaded
+        guard let index = models.firstIndex(where: { $0.id == id }) else {
+            throw RemoteModelDisplayNameError.unavailable
+        }
+        models[index].modelName = modelName
+        models[index].name = displayName
+        // The reasoning contract belongs to the model, so it follows the
+        // choice; the token budgets other modes use are kept as they were.
+        if let reasoningConfiguration {
+            var reasoning = models[index].reasoningConfiguration
+            reasoning.mode = reasoningConfiguration.mode
+            reasoning.serverEffortLevels = reasoningConfiguration.serverEffortLevels
+            reasoning.thinkingOffMode = reasoningConfiguration.thinkingOffMode
+            models[index].reasoningConfiguration = reasoning
+        }
+        try saveRemoteModels(models)
+        return models
+    }
+
+    /// Sets the window a hosted record's autocompaction and context gauge
+    /// measure against, chosen in Settings so the user never edits the file
+    /// for it. Reloads before writing for the same reason as the display-name
+    /// edit; only `contextWindowTokens` changes.
+    func updateRemoteContextWindow(_ tokens: Int, for id: String) throws -> [RemoteModelConfig] {
+        guard tokens > 0 else { throw RemoteModelDisplayNameError.unavailable }
+        let loaded = try loadRemoteModels()
+        var models = loaded.isEmpty ? RemoteModelConfig.defaults : loaded
+        guard let index = models.firstIndex(where: { $0.id == id }) else {
+            throw RemoteModelDisplayNameError.unavailable
+        }
+        models[index].contextWindowTokens = tokens
+        try saveRemoteModels(models)
+        return models
+    }
+
     private func migrateRemoteModels() throws {
         var models: [RemoteModelConfig]
         if FileManager.default.fileExists(atPath: modelsURL.path) {
@@ -632,10 +686,37 @@ public final class TurboCodeConfig {
             models[index].name = "DeepSeek V4 Flash"
             models[index].modelName = "deepseek-v4-flash"
         }
+        // A hosted default (DeepSeek, Anthropic) is added once: removing it
+        // from the file means the user does not want it, so it must not come
+        // back at the next launch. The local `llama` entry is still restored,
+        // because profiles and the fallback runtime rely on its id.
+        let offered = loadOfferedHostedModelIDs()
         for model in RemoteModelConfig.defaults where !models.contains(where: { $0.id == model.id }) {
+            guard !model.provider.isHosted || !offered.contains(model.id) else { continue }
             models.append(model)
         }
         try encoder.encode(models).write(to: modelsURL, options: .atomic)
+        try recordOfferedHostedModels()
+    }
+
+    /// Ids of the hosted defaults already added to `models.json`, kept beside
+    /// it so the memory survives hand edits of the catalog itself.
+    var offeredModelsURL: URL { rootURL.appendingPathComponent("offered-models.json") }
+
+    /// An unreadable or missing file reads as empty: the defaults are then
+    /// offered once more, which is the behavior before this file existed.
+    private func loadOfferedHostedModelIDs() -> Set<String> {
+        guard let data = try? Data(contentsOf: offeredModelsURL),
+              let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(ids)
+    }
+
+    /// Marks every current hosted default as offered. Called after the
+    /// catalog write, so a failed write leaves them to be offered again.
+    private func recordOfferedHostedModels() throws {
+        let hosted = RemoteModelConfig.defaults.filter(\.provider.isHosted).map(\.id)
+        let ids = loadOfferedHostedModelIDs().union(hosted).sorted()
+        try encoder.encode(ids).write(to: offeredModelsURL, options: .atomic)
     }
 
 }
@@ -645,6 +726,15 @@ public final class TurboCodeConfig {
 nonisolated public enum RemoteModelProvider: String, Codable, Hashable, Sendable {
     case openAICompatible
     case deepseek
+    /// Anthropic's native Messages API, never its OpenAI-compatible shim:
+    /// the shim drops prompt caching and the signed thinking blocks the
+    /// Messages API requires back on later requests.
+    case anthropic
+
+    /// Hosted, keyed providers billed per token. Their records get premium
+    /// decoding defaults: a larger context window, the enhanced repository
+    /// map, and no grammar-constrained generation.
+    var isHosted: Bool { self != .openAICompatible }
 }
 
 nonisolated public enum RemoteModelRole: String, Codable, Hashable, Sendable {
@@ -657,7 +747,16 @@ nonisolated public enum RemoteModelRole: String, Codable, Hashable, Sendable {
 nonisolated public enum RemoteReasoningTransport: String, Codable, Hashable, Sendable {
     case contextOptions
     case deepseekThinking
+    /// Signed thinking blocks on Anthropic's Messages API. Like DeepSeek's,
+    /// they must be replayed unchanged, so the history stays append-only.
+    case anthropicThinking
     case none
+
+    /// Transports whose providers reject a history with completed tool
+    /// exchanges removed, so sessions must keep every earlier turn intact.
+    var requiresCompleteHistory: Bool {
+        self == .deepseekThinking || self == .anthropicThinking
+    }
 }
 
 /// Declares which side owns reasoning intensity for an OpenAI-compatible
@@ -670,6 +769,18 @@ nonisolated public enum RemoteReasoningControlMode: String, Codable, Hashable, S
     /// `chat_template_caps.reasoning_effort_levels`); each request sends the
     /// selected level as `chat_template_kwargs.reasoning_effort`.
     case requestEffortLevel
+}
+
+/// How a request turns thinking off when the composer's Off is chosen. Only
+/// Anthropic records set it, from the capabilities `/v1/models` reports;
+/// other records leave it nil and keep their existing Off behavior.
+nonisolated public enum RemoteThinkingOffMode: String, Codable, Hashable, Sendable {
+    /// `thinking: {type: "disabled"}`.
+    case disabled
+    /// `thinking: {type: "between_tools"}`: no thinking except between tool calls.
+    case betweenTools = "between_tools"
+    /// The model cannot turn thinking off; the composer hides Off.
+    case unavailable
 }
 
 /// Per-model request budgets used only when request-level control is enabled.
@@ -689,6 +800,8 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
     /// session, and it is never encoded, because `models.json` holds the
     /// endpoint's contract, not the user's current choice.
     var selectedServerLevel: String? = nil
+    /// Set only for providers whose Off needs a specific request shape.
+    public var thinkingOffMode: RemoteThinkingOffMode?
 
     public init(
         mode: RemoteReasoningControlMode = .serverManaged,
@@ -696,7 +809,8 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         mediumTokenBudget: Int = 2_048,
         highTokenBudget: Int = 8_192,
         maximumTokenBudget: Int? = nil,
-        serverEffortLevels: [String]? = nil
+        serverEffortLevels: [String]? = nil,
+        thinkingOffMode: RemoteThinkingOffMode? = nil
     ) {
         self.mode = mode
         self.lowTokenBudget = lowTokenBudget
@@ -704,7 +818,11 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         self.highTokenBudget = highTokenBudget
         self.maximumTokenBudget = maximumTokenBudget
         self.serverEffortLevels = serverEffortLevels
+        self.thinkingOffMode = thinkingOffMode
     }
+
+    /// Whether the composer may offer Off for this model.
+    var offersThinkingOff: Bool { thinkingOffMode != .unavailable }
 
     public static let serverManaged = RemoteReasoningConfiguration()
     public static let requestTokenBudget = RemoteReasoningConfiguration(
@@ -713,7 +831,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
 
     private enum CodingKeys: String, CodingKey {
         case mode, lowTokenBudget, mediumTokenBudget, highTokenBudget
-        case maximumTokenBudget, serverEffortLevels
+        case maximumTokenBudget, serverEffortLevels, thinkingOffMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -727,6 +845,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
             ?? 8_192
         maximumTokenBudget = try values.decodeIfPresent(Int.self, forKey: .maximumTokenBudget)
         serverEffortLevels = try values.decodeIfPresent([String].self, forKey: .serverEffortLevels)
+        thinkingOffMode = try values.decodeIfPresent(RemoteThinkingOffMode.self, forKey: .thinkingOffMode)
     }
 
     /// The server's own levels when this mode uses them, in its order.
@@ -917,9 +1036,15 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
         provider = try values.decodeIfPresent(RemoteModelProvider.self, forKey: .provider)
             ?? (id == "deepseek" ? .deepseek : .openAICompatible)
         role = try values.decodeIfPresent(RemoteModelRole.self, forKey: .role)
-            ?? (id == "apple-pcc" ? .pcc : (provider == .deepseek ? .premium : .local))
-        reasoningTransport = try values.decodeIfPresent(RemoteReasoningTransport.self, forKey: .reasoningTransport)
-            ?? (provider == .deepseek ? .deepseekThinking : (role == .pcc ? .none : .contextOptions))
+            ?? (id == "apple-pcc" ? .pcc : (provider.isHosted ? .premium : .local))
+        let storedTransport = try values.decodeIfPresent(RemoteReasoningTransport.self, forKey: .reasoningTransport)
+        // Anthropic has one transport. The field is not a choice there: it
+        // also selects the append-only history policy, and a stored
+        // `contextOptions` (an older or hand-written entry) let completed tool
+        // calls be dropped, which invalidates signed thinking on the next turn.
+        reasoningTransport = provider == .anthropic
+            ? .anthropicThinking
+            : storedTransport ?? Self.defaultReasoningTransport(for: provider, role: role)
         reasoningConfiguration = try values.decodeIfPresent(
             RemoteReasoningConfiguration.self,
             forKey: .reasoningConfiguration
@@ -927,16 +1052,39 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
         supportsReasoning = try values.decodeIfPresent(Bool.self, forKey: .supportsReasoning)
             ?? (role != .pcc)
         supportsGuidedGeneration = try values.decodeIfPresent(Bool.self, forKey: .supportsGuidedGeneration)
-            ?? (provider != .deepseek)
+            ?? !provider.isHosted
         supportsVision = try values.decodeIfPresent(Bool.self, forKey: .supportsVision)
         contextWindowTokens = try values.decodeIfPresent(Int.self, forKey: .contextWindowTokens)
-            ?? (provider == .deepseek ? 128_000 : 32_768)
+            ?? Self.defaultContextWindowTokens(for: provider)
         repositoryMap = try values.decodeIfPresent(
             RemoteRepositoryMapCapability.self,
             forKey: .repositoryMap
-        ) ?? (provider == .deepseek ? .enhanced : .compact)
+        ) ?? (provider.isHosted ? .enhanced : .compact)
         credential = try values.decodeIfPresent(String.self, forKey: .credential)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
+
+    static func defaultReasoningTransport(
+        for provider: RemoteModelProvider,
+        role: RemoteModelRole
+    ) -> RemoteReasoningTransport {
+        switch provider {
+        case .deepseek: .deepseekThinking
+        case .anthropic: .anthropicThinking
+        case .openAICompatible: role == .pcc ? .none : .contextOptions
+        }
+    }
+
+    /// Window assumed when a record omits `contextWindowTokens`. Anthropic
+    /// models accept more, but autocompaction runs at a percentage of this
+    /// value, so a smaller default keeps every turn's billed input bounded;
+    /// `models.json` raises it per model.
+    static func defaultContextWindowTokens(for provider: RemoteModelProvider) -> Int {
+        switch provider {
+        case .openAICompatible: 32_768
+        case .deepseek: 128_000
+        case .anthropic: 200_000
+        }
     }
 
     public static let defaults: [RemoteModelConfig] = [
@@ -960,6 +1108,25 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
             contextWindowTokens: 128_000,
             repositoryMap: .enhanced,
             credential: "deepseek"
+        ),
+        // The model can be changed from Settings > Providers, which lists the
+        // account's catalog; the window stays below what the model accepts
+        // for the reason given at `defaultContextWindowTokens`.
+        RemoteModelConfig(
+            id: "anthropic",
+            name: "Claude Haiku 5.5",
+            url: "https://api.anthropic.com",
+            modelName: "claude-haiku-5-5",
+            temperature: 0.6,
+            provider: .anthropic,
+            role: .premium,
+            reasoningTransport: .anthropicThinking,
+            supportsGuidedGeneration: false,
+            contextWindowTokens: defaultContextWindowTokens(for: .anthropic),
+            repositoryMap: .enhanced,
+            // Same account as `SettingsStore.anthropicCredentialAccount`; this
+            // file also builds into targets without the settings store.
+            credential: "anthropic"
         )
     ]
 

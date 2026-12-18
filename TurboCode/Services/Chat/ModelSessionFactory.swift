@@ -228,9 +228,11 @@ nonisolated enum ModelHistoryPolicy {
         if backend == .foundationApple {
             return true
         }
-        // DeepSeek must retain complete reasoning and tool exchanges to satisfy
-        // its transport contract; the other remote backends keep compact history.
-        return reasoningTransport != .deepseekThinking
+        // DeepSeek and Anthropic must retain complete reasoning and tool
+        // exchanges: DeepSeek's API requires them, and Anthropic invalidates
+        // signed thinking when earlier turns change. The other remote backends
+        // keep compact history.
+        return reasoningTransport?.requiresCompleteHistory != true
     }
 }
 
@@ -525,7 +527,7 @@ nonisolated enum ModelSessionFactory {
     static func profileSamplingMode(
         _ profile: UserDynamicProfile?
     ) -> GenerationOptions.SamplingMode? {
-        guard let profile, profile.greedyMode, profile.baseModelID != .deepseek else {
+        guard let profile, profile.greedyMode, profile.baseModelID.supportsGreedyMode else {
             return nil
         }
         return .greedy

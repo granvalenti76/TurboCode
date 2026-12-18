@@ -256,7 +256,7 @@ struct FirstLaunchBootstrapTests {
         #expect(loadedRoute.resolvedWorkerModelID(fallback: "deepseek") == "llama")
     }
 
-    @Test("The Skills library loads all four built-in profiles without custom storage")
+    @Test("The Skills library loads every built-in profile without custom storage")
     func builtInProfilesAreAlwaysAvailable() throws {
         let home = try makeEmptyHome()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -266,7 +266,41 @@ struct FirstLaunchBootstrapTests {
 
         let ids = viewModel.modelOptions(settings: SettingsStore()).map(\.id)
 
-        #expect(ids == [.onDevice, .llama, .deepseek, .codex])
+        #expect(ids == ProfileBaseModelID.builtInCases)
+        #expect(ids == [.onDevice, .llama, .deepseek, .anthropic, .codex])
+    }
+
+    @Test("A removed hosted model stays removed while the local entry is restored")
+    func removedHostedDefaultsDoNotReturn() throws {
+        let home = try makeEmptyHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = home.appendingPathComponent(".turbocode", isDirectory: true)
+        let config = TurboCodeConfig(rootURL: root)
+        try config.performOnboarding()
+        #expect(Set(try config.loadRemoteModels().map(\.id)) == ["llama", "deepseek", "anthropic"])
+
+        let kept = try config.loadRemoteModels().filter { $0.id == "deepseek" }
+        try config.saveRemoteModels(kept)
+        try config.performOnboarding()
+
+        #expect(Set(try config.loadRemoteModels().map(\.id)) == ["llama", "deepseek"])
+    }
+
+    @Test("A catalog from before the offered list still gains missing hosted models once")
+    func legacyCatalogGainsHostedDefaultsOnce() throws {
+        let home = try makeEmptyHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = home.appendingPathComponent(".turbocode", isDirectory: true)
+        let config = TurboCodeConfig(rootURL: root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try config.saveRemoteModels([RemoteModelConfig.fallbackLlama])
+        #expect(!FileManager.default.fileExists(atPath: config.offeredModelsURL.path))
+
+        try config.performOnboarding()
+
+        #expect(Set(try config.loadRemoteModels().map(\.id)) == ["llama", "deepseek", "anthropic"])
+        let offered = try JSONDecoder().decode([String].self, from: Data(contentsOf: config.offeredModelsURL))
+        #expect(offered == ["anthropic", "deepseek"])
     }
 
     private func makeEmptyHome() throws -> URL {

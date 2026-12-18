@@ -5,23 +5,27 @@ nonisolated enum ProfileBaseModelID: String, CaseIterable, Codable, Identifiable
     case llama
     case pcc = "apple-pcc"
     case deepseek
+    /// The `anthropic` record of `models.json`, sent through the Messages API.
+    case anthropic
     case codex
 
     /// Every selectable conversation backend has a discoverable default.
-    static let builtInCases: [Self] = [.onDevice, .llama, .deepseek, .codex]
+    static let builtInCases: [Self] = [.onDevice, .llama, .deepseek, .anthropic, .codex]
     /// These models expose the structured `delegate_task` route when selected
     /// in a custom profile. The built-in on-device profile remains direct;
     /// opting into this capability is an explicit override choice.
-    static let delegationCases: [Self] = [.onDevice, .llama, .deepseek, .codex]
+    static let delegationCases: [Self] = [.onDevice, .llama, .deepseek, .anthropic, .codex]
     /// Models available when creating or editing a custom profile. Codex
     /// also supports overrides with App Server and reasoning configuration.
-    static let profileCases: [Self] = [.onDevice, .llama, .deepseek, .codex]
+    static let profileCases: [Self] = [.onDevice, .llama, .deepseek, .anthropic, .codex]
     /// Compatibility alias for integrations that still describe the route as
     /// coordinator/worker. New UI and runtime code should use `delegationCases`.
     static let coordinatorCases: [Self] = delegationCases
     /// Worker routes supported by the bounded task runner. On-device uses a
     /// native Foundation Models session; remote workers use their configured
-    /// provider endpoint.
+    /// provider endpoint. Anthropic is not a worker yet: worker sessions have
+    /// not been checked against its append-only history requirement, and a
+    /// trimmed history would invalidate signed thinking mid-task.
     static let workerCases: [Self] = [.onDevice, .llama, .deepseek]
 
     var id: String { rawValue }
@@ -32,8 +36,16 @@ nonisolated enum ProfileBaseModelID: String, CaseIterable, Codable, Identifiable
         case .llama: "Llama"
         case .pcc: "Apple PCC"
         case .deepseek: "DeepSeek"
+        case .anthropic: "Anthropic"
         case .codex: "Codex"
         }
+    }
+
+    /// Greedy decoding needs a sampling setting the provider honours. Neither
+    /// DeepSeek Thinking nor Anthropic's Messages API (which rejects
+    /// `temperature` and `top_p` on the API version TurboCode sends) has one.
+    var supportsGreedyMode: Bool {
+        self != .deepseek && self != .anthropic
     }
 
     var systemImage: String {
@@ -42,6 +54,7 @@ nonisolated enum ProfileBaseModelID: String, CaseIterable, Codable, Identifiable
         case .llama: "desktopcomputer"
         case .pcc: "cloud"
         case .deepseek: "sparkles"
+        case .anthropic: "asterisk"
         case .codex: "chevron.left.forwardslash.chevron.right"
         }
     }
@@ -49,7 +62,7 @@ nonisolated enum ProfileBaseModelID: String, CaseIterable, Codable, Identifiable
     var remoteModelID: String? {
         switch self {
         case .onDevice, .codex: nil
-        case .llama, .pcc, .deepseek: rawValue
+        case .llama, .pcc, .deepseek, .anthropic: rawValue
         }
     }
 }
@@ -57,7 +70,7 @@ nonisolated enum ProfileBaseModelID: String, CaseIterable, Codable, Identifiable
 /// Resolves each destination independently of the active provider. Inspecting
 /// a submenu must not select a model, access credentials, or connect to it.
 nonisolated enum ComposerProfileMenu {
-    static let defaults: [ProfileBaseModelID] = [.onDevice, .codex, .llama, .deepseek]
+    static let defaults: [ProfileBaseModelID] = [.onDevice, .codex, .llama, .deepseek, .anthropic]
 
     static func name(for id: ProfileBaseModelID, models: [RemoteModelConfig]) -> String {
         models.first { $0.id == id.remoteModelID }?.name ?? id.displayName
@@ -93,7 +106,12 @@ nonisolated enum ComposerProfileMenu {
     /// A server level as the composer shows it: the server's own word with a
     /// capital first letter ("max" → "Max").
     static func displayName(forServerLevel level: String) -> String {
-        level.prefix(1).uppercased() + level.dropFirst()
+        // A level the product also has keeps the product spelling, so
+        // Anthropic's `xhigh` reads "X-High" as everywhere else.
+        if let effort = ReasoningEffort.allCases.first(where: { $0.serverLevelName == level }) {
+            return effort.rawValue
+        }
+        return level.prefix(1).uppercased() + level.dropFirst()
     }
 }
 

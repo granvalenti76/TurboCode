@@ -18,21 +18,47 @@ nonisolated enum SessionRebuildHistory {
     /// instead of carrying every completed call and raw output forward.
     static let onDeviceCompactionThreshold = 8
 
-    /// Whether a local llama-server conversation should be compacted before
-    /// the next message. `usage` is the fill reported by the previous turn;
-    /// it exists only for llama-server, whose `/props` gives the loaded
-    /// context, and it is cleared by every rebuild, so a compaction cannot
+    /// Whether a conversation should be compacted before the next message.
+    /// `usage` is the fill reported by the previous turn: llama-server's
+    /// against its `/props` context, Anthropic's against the entry's
+    /// `contextWindowTokens`. Every rebuild clears it, so a compaction cannot
     /// repeat until a new turn reports again. The check runs between turns
     /// only: compacting inside a running tool loop would cut the turn.
     static func shouldAutoCompact(
         backend: ModelBackend,
+        provider: RemoteModelProvider? = nil,
         usage: LlamaContextUsage?,
         thresholdPercent: Int
     ) -> Bool {
-        guard backend == .llamaServer, thresholdPercent > 0, let usage else {
+        guard supportsSummaryCompaction(backend: backend, provider: provider),
+              thresholdPercent > 0, let usage else {
             return false
         }
         return usage.usedTokens * 100 >= thresholdPercent * usage.contextSize
+    }
+
+    /// Backends whose history can be replaced by the summary handoff. For
+    /// Anthropic it also bounds cost: every request resends the whole prompt,
+    /// and Haiku's rate rises past a 100k-token prompt. The summary replays
+    /// no earlier thinking, so it does not invalidate signed blocks.
+    static func supportsSummaryCompaction(
+        backend: ModelBackend,
+        provider: RemoteModelProvider?
+    ) -> Bool {
+        backend == .llamaServer || (backend == .premium && provider == .anthropic)
+    }
+
+    /// The context the next Anthropic turn starts from. Its usage reports
+    /// the whole prompt of the last request (uncached, cache-read and
+    /// cache-written input), so no server probe is needed; other providers
+    /// report nothing here.
+    static func providerContextUsage(
+        inputTokens: Int?,
+        model: RemoteModelConfig?
+    ) -> ContextUsage? {
+        guard let model, model.provider == .anthropic,
+              let inputTokens, inputTokens > 0 else { return nil }
+        return ContextUsage(usedTokens: inputTokens, contextSize: model.contextWindowTokens)
     }
 
     static func userTurnCount(in transcript: Transcript) -> Int {

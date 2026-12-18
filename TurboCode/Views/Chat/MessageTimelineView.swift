@@ -79,6 +79,7 @@ struct MessageTimelineView: View {
         }
         .scrollPosition($scrollPosition, anchor: .bottom)
         .scrollContentBackground(.hidden)
+        .overlay(alignment: .top) { TimelineTopFade() }
         .onScrollGeometryChange(
             for: TimelineScrollSnapshot.self,
             of: TimelineScrollSnapshot.init
@@ -405,6 +406,42 @@ private func turnID(for blocks: [ChatBlock], fallback: Int) -> String {
     blocks.first?.id ?? "turn-\(fallback)"
 }
 
+// MARK: - Timeline Top Fade
+
+/// Dissolves chat text into the canvas behind the transparent toolbar.
+///
+/// With the toolbar background hidden, the system's soft scroll edge is too
+/// faint to keep text from being cut sharply at the window edge or competing
+/// with the toolbar buttons. The gradient uses the canvas color, so it is
+/// invisible until text scrolls under it and never reads as a band.
+private struct TimelineTopFade: View {
+    /// How far the fade reaches below the toolbar. Short on purpose: the
+    /// first message of a chat rests just under it and must stay crisp.
+    private let reach: CGFloat = 12
+
+    var body: some View {
+        Color.clear
+            .frame(height: reach)
+            // Filling the safe area ties the fade to the real toolbar height
+            // instead of repeating that number here.
+            .background(
+                LinearGradient(
+                    stops: [
+                        .init(color: AppSurface.canvas, location: 0),
+                        .init(color: AppSurface.canvas.opacity(0.92), location: 0.4),
+                        .init(color: AppSurface.canvas.opacity(0.55), location: 0.7),
+                        .init(color: AppSurface.canvas.opacity(0), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                ignoresSafeAreaEdges: .top
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - TurnView — renders one user→assistant exchange
 
 struct TurnView: View {
@@ -424,8 +461,34 @@ struct TurnView: View {
 struct LiveReasoningBlock: View {
     let text: String
 
+    @Environment(ChatStore.self) private var chatStore
+    @State private var narrator = ReasoningNarrator()
+    @State private var isExpanded = false
+
+    /// Restarts narration when the visible chat changes, and stops it while
+    /// the full reasoning is open: the caption would only repeat it.
+    private struct NarrationID: Equatable {
+        let threadID: String?
+        let isExpanded: Bool
+    }
+
     var body: some View {
-        ReasoningDisclosure(text: text, isLive: true, textSize: 12)
+        ReasoningDisclosure(
+            text: text,
+            isLive: true,
+            textSize: 12,
+            caption: narrator.caption,
+            startedAt: chatStore.agentRuntimeProjectionStore.snapshot.turn?.startedAt,
+            onExpansionChange: { isExpanded = $0 }
+        )
+        .task(id: NarrationID(
+            threadID: chatStore.activeThreadId,
+            isExpanded: isExpanded
+        )) {
+            await narrator.run {
+                isExpanded ? nil : chatStore.turnStatusContext()
+            }
+        }
     }
 }
 
@@ -435,9 +498,13 @@ struct ReasoningDisclosure: View {
     let text: String
     let isLive: Bool
     let textSize: CGFloat
+    /// On-device description of the live reasoning; nil shows the plain label.
+    var caption: String?
+    /// Start of the running turn; nil hides the elapsed time.
+    var startedAt: Date?
+    var onExpansionChange: (Bool) -> Void = { _ in }
 
     @State private var isExpanded = false
-    @State private var isPulsing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -446,14 +513,32 @@ struct ReasoningDisclosure: View {
                     isExpanded.toggle()
                 }
             } label: {
-                Text("Reasoning")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .opacity(isLive && isPulsing ? 0.42 : 0.86)
-                    .contentShape(Rectangle())
+                // While reasoning streams, a small accent wave sits beside a
+                // steady label: motion signals activity without making the
+                // text itself flicker. Finished reasoning shows the label only.
+                HStack(spacing: 6) {
+                    if isLive {
+                        ReasoningWaveIndicator()
+                            .transition(.opacity)
+                        if let startedAt {
+                            TurnElapsedLabel(startedAt: startedAt)
+                        }
+                        LiveReasoningLabel(text: caption ?? "Reasoning")
+                    } else {
+                        Text("Reasoning")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .opacity(0.86)
+                    }
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide reasoning" : "Show reasoning")
+            .accessibilityValue(caption ?? "")
+            .onChange(of: isExpanded) { _, expanded in
+                onExpansionChange(expanded)
+            }
 
             if isExpanded {
                 Text(formattedText(text))
@@ -474,12 +559,152 @@ struct ReasoningDisclosure: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .onAppear {
-            guard isLive else { return }
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                isPulsing = true
+    }
+}
+
+// MARK: - Turn Elapsed Label
+
+/// Seconds since the running turn started, tools included.
+///
+/// The start comes from the runtime rather than from this view appearing, so
+/// leaving the chat and coming back does not restart the count. It sits
+/// before the caption: after it, every new caption would move the number.
+private struct TurnElapsedLabel: View {
+    let startedAt: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+            Text(TurnElapsedFormat.string(
+                seconds: context.date.timeIntervalSince(startedAt)
+            ))
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundStyle(.tertiary)
+            .fixedSize()
+        }
+        // A value that changes every second would be noise in VoiceOver.
+        .accessibilityHidden(true)
+    }
+}
+
+nonisolated enum TurnElapsedFormat {
+    /// "8s", then "1m 05s": seconds keep two digits past the first minute so
+    /// the label does not change width while counting.
+    static func string(seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        guard total >= 60 else { return "\(total)s" }
+        let remainder = total % 60
+        return "\(total / 60)m \(remainder < 10 ? "0" : "")\(remainder)s"
+    }
+}
+
+// MARK: - Live Reasoning Label
+
+/// The line beside the wave: the narrator's caption, or the plain label.
+/// Slightly larger than a finished "Reasoning" label because it is meant to
+/// be read while waiting. Each new text gets its own identity, so the reveal
+/// plays once per caption and never while the same caption stays on screen.
+private struct LiveReasoningLabel: View {
+    let text: String
+
+    var body: some View {
+        // Outgoing and incoming captions share one leading-aligned spot;
+        // side by side they would push each other during the change.
+        ZStack(alignment: .leading) {
+            RevealedLine(text: text)
+                .id(text)
+                .transition(.asymmetric(
+                    insertion: .identity,
+                    removal: .opacity
+                ))
+        }
+        .animation(.easeOut(duration: 0.15), value: text)
+    }
+}
+
+/// One line of text uncovered from left to right behind a soft edge. With
+/// Reduce Motion on, it is simply shown.
+private struct RevealedLine: View {
+    let text: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isRevealed = false
+
+    private let softEdge: CGFloat = 48
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .mask(alignment: .leading) {
+                // The mask slides instead of resizing: the text keeps its
+                // layout, and only its visible part changes.
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        Color.black.frame(width: proxy.size.width)
+                        LinearGradient(
+                            colors: [.black, .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: softEdge)
+                    }
+                    .offset(x: isRevealed || reduceMotion
+                        ? 0
+                        : -(proxy.size.width + softEdge))
+                }
+            }
+            .onAppear {
+                // The short delay lets the previous caption fade out first.
+                withAnimation(.easeOut(duration: 0.7).delay(0.12)) {
+                    isRevealed = true
+                }
+            }
+    }
+}
+
+// MARK: - Reasoning Wave Indicator
+
+/// Three accent dots that rise in turn while the model is reasoning.
+///
+/// The offsets are derived from the timeline date rather than from a
+/// repeating `withAnimation`, so the wave never depends on `onAppear` timing
+/// in a lazily recycled timeline row and stops as soon as the view leaves.
+/// With Reduce Motion on, the dots stay still.
+private struct ReasoningWaveIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let dotSize: CGFloat = 4
+    private let lift: CGFloat = 3
+    private let period: Double = 1.2
+    private let stagger: Double = 0.15
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: dotSize, height: dotSize)
+                        .offset(y: reduceMotion ? 0 : -lift * waveHeight(time: time, index: index))
+                }
             }
         }
+        // Reserve the lifted height so the label beside it never moves.
+        .frame(height: dotSize + lift * 2)
+        .accessibilityHidden(true)
+    }
+
+    /// 0…1 lift for one dot: each dot rises during the first half of its
+    /// phase-shifted cycle and rests for the remainder, producing the wave.
+    private func waveHeight(time: Double, index: Int) -> CGFloat {
+        let phase = (time - Double(index) * stagger)
+            .truncatingRemainder(dividingBy: period) / period
+        let normalized = phase < 0 ? phase + 1 : phase
+        guard normalized < 0.5 else { return 0 }
+        return CGFloat(sin(normalized * 2 * .pi))
     }
 }
 
