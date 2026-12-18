@@ -105,6 +105,64 @@ struct CoworkSessionToolsTests {
         #expect(Set(instructions.toolDefinitions.map(\.name)) == ["turbocode_guide", "task_list", "vm_exec", "vm_file", "vm_export", "vm_view_image"])
     }
 
+    /// The system prompt and the tool schemas are the prefix a local server
+    /// caches. A hybrid model recomputes all of it when any token differs.
+    @Test("Two Studio sessions with the same settings share one prompt prefix")
+    @MainActor
+    func studioSessionsShareTheirPrefix() throws {
+        func prefix(sessionID: String) throws -> (text: String, tools: [String]) {
+            let session = ModelSessionFactory.makeSession(
+                configuration: ModelSessionConfiguration(
+                    backend: .llamaServer,
+                    activeRemoteModel: .fallbackLlama,
+                    delegateRemoteModel: .fallbackLlama,
+                    orchestratorMode: .standalone,
+                    workspaceRoot: "",
+                    agentTuning: .default,
+                    availableSkills: StudioSkillCatalog.skills(for: .cowork),
+                    documentationStore: .live,
+                    activeDynamicProfile: nil,
+                    reasoningEffort: nil,
+                    delegateReasoningEffort: nil,
+                    activeTemperature: nil,
+                    delegateTemperature: nil,
+                    delegateToolIDs: nil,
+                    dropsCompletedToolCalls: false,
+                    workspaceInstructions: nil,
+                    cowork: Self.context(runtime: RecordingRuntime(), sessionID: sessionID)
+                ),
+                history: [],
+                events: ModelSessionEvents(
+                    toolStarted: { _, _, _ in },
+                    toolFinished: { _, _, _, _ in },
+                    delegationChanged: { _ in }
+                )
+            )
+            guard case .instructions(let instructions) = try #require(session.transcript.first) else {
+                Issue.record("Expected session instructions")
+                return ("", [])
+            }
+            let text = instructions.segments.compactMap { segment -> String? in
+                guard case .text(let text) = segment else { return nil }
+                return text.content
+            }.joined(separator: "\n")
+            let tools = try instructions.toolDefinitions.map { tool in
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                let schema = String(decoding: try encoder.encode(tool.parameters), as: UTF8.self)
+                return tool.name + tool.description + schema
+            }
+            return (text, tools)
+        }
+
+        let first = try prefix(sessionID: "session-one")
+        let second = try prefix(sessionID: "session-two")
+        #expect(first.text.contains("Studio VM:"))
+        #expect(!first.text.contains("session-one"))
+        #expect(first.text == second.text)
+        #expect(first.tools == second.tools)
+    }
+
     // MARK: Admission
 
     @Test("Cowork turns are admitted only with a ready VM and a non-Codex backend")
@@ -136,7 +194,7 @@ struct CoworkSessionToolsTests {
                 cowork: cowork
             ))
         }
-        let cowork = prompt(.init(sessionDirectory: "/home/cowork/sessions/abc", sharesInputFolder: false), workspace: "")
+        let cowork = prompt(.init(sharesInputFolder: false), workspace: "")
         #expect(cowork.contains("Studio VM:"))
         // The model repeats the prompt's words, so it must say the name the
         // user sees and none of the coding-only rules.
@@ -152,12 +210,12 @@ struct CoworkSessionToolsTests {
         #expect(cowork.contains("Research:"))
         #expect(cowork.contains("chromium --headless --dump-dom URL > /tmp/page.html"))
         #expect(cowork.contains("\"Sources:\""))
-        #expect(cowork.contains("/home/cowork/sessions/abc"))
+        #expect(cowork.contains("run pwd when you need the absolute path"))
         #expect(cowork.contains("No user folder is shared"))
         #expect(!cowork.contains("Workspace:\n"))
         #expect(!cowork.contains("native macOS coding agent"))
 
-        let shared = prompt(.init(sessionDirectory: "/home/cowork/sessions/abc", sharesInputFolder: true), workspace: "")
+        let shared = prompt(.init(sharesInputFolder: true), workspace: "")
         #expect(shared.contains("/work: the user's shared folder, read-only"))
 
         // Coding sessions keep their own wording and gain nothing from Studio.
@@ -516,11 +574,14 @@ struct CoworkSessionToolsTests {
 
     // MARK: Helpers
 
-    static func context(runtime: RecordingRuntime) -> CoworkSessionContext {
+    static func context(
+        runtime: RecordingRuntime,
+        sessionID: String = "session-1"
+    ) -> CoworkSessionContext {
         CoworkSessionContext(
             runtime: runtime,
             configuration: CoworkVMConfiguration(outbox: URL(fileURLWithPath: "/tmp/cowork-outbox")),
-            sessionID: "session-1"
+            sessionID: sessionID
         )
     }
 }

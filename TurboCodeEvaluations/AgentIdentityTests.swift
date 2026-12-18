@@ -46,7 +46,7 @@ struct AgentIdentityTests {
 
         let studio = Self.prompt(
             name: "Ada",
-            cowork: CoworkPromptFacts(sessionDirectory: "/work/session", sharesInputFolder: false)
+            cowork: CoworkPromptFacts(sharesInputFolder: false)
         )
         #expect(studio.contains("You are Ada, running inside TurboCode, in a Studio session."))
     }

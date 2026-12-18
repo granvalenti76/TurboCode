@@ -80,10 +80,10 @@ img, svg { max-width: 100%; }
 
 ```
 chromium --headless --no-pdf-header-footer \
-  --print-to-pdf=/out/report-2026-q3.pdf file:///home/cowork/sessions/ID/report.html
+  --print-to-pdf=/out/report-2026-q3.pdf "file://$PWD/report.html"
 ```
 
-Use the real session path and a file name the user would recognise. Keep the HTML in the session directory; copy it to /out only if the user wants to edit it.
+Run it from the folder that holds the HTML, with a file name the user would recognise. Keep the HTML in the session directory; copy it to /out only if the user wants to edit it.
 
 ## Check before you finish
 

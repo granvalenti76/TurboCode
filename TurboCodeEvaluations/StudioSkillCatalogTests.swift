@@ -62,7 +62,7 @@ struct StudioSkillCatalogTests {
             ))
         }
         let name = StudioSkillCatalog.webDesignSkillName
-        let studio = prompt(.init(sessionDirectory: "/home/cowork/sessions/abc", sharesInputFolder: false))
+        let studio = prompt(.init(sharesInputFolder: false))
         #expect(studio.contains("load the \(name) skill"))
         #expect(!prompt(nil).contains(name))
         // Every bundled skill is named, so a document or a deck written as

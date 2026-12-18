@@ -78,8 +78,11 @@ nonisolated struct TurboCodeSystemPromptContext: Sendable {
 }
 
 /// Facts the Cowork prompt states about the VM a session will use.
+///
+/// Nothing unique to one session belongs here. The text sits ahead of the
+/// first user message, so a session ID would give every Studio session its
+/// own prefix, and a hybrid local model would recompute the whole prompt.
 nonisolated struct CoworkPromptFacts: Sendable, Equatable {
-    let sessionDirectory: String
     let sharesInputFolder: Bool
 }
 
@@ -405,8 +408,8 @@ nonisolated enum TurboCodeSystemPromptBuilder {
             Mac. You cannot reach the Mac, so do not ask the user to run commands for you.
 
             Where things live:
-            - \(facts.sessionDirectory): this session's directory and default working directory. \
-            Build here.
+            - This session's directory: the default working directory of vm_exec and vm_file. \
+            Build here with relative paths; run pwd when you need the absolute path.
             \(input)
             - /out: finished deliverables only (sources, dist, zips, screenshots), never \
             node_modules or virtualenvs.

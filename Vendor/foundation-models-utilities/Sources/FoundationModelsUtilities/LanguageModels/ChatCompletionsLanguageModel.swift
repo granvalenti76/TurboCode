@@ -247,7 +247,12 @@ public struct ChatCompletionsLanguageModel: Sendable, LanguageModel {
         temperature: request.generationOptions.temperature,
         topP: try request.generationOptions.samplingMode.map(topP),
         maxCompletionTokens: request.generationOptions.maximumResponseTokens,
-        tools: request.enabledToolDefinitions.map { tool in
+        // TurboCode: tool order means nothing to the API, but chat templates
+        // render the schemas near the start of the prompt. Sorting by name
+        // keeps that prefix identical when a session registers the same tools
+        // in another order, so a server such as llama-server can reuse its
+        // KV cache. The comparison must stay locale-independent.
+        tools: request.enabledToolDefinitions.sorted { $0.name < $1.name }.map { tool in
           ChatCompletionsClient.Tool(
             function: ChatCompletionsClient.Tool.Function(
               name: tool.name,
