@@ -33,6 +33,11 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
   by shell commands.
 - Diff lines wrap to the width of the inspector. Turn **Wrap Lines** off in
   the diff options to scroll sideways instead.
+- **Turn receipt** under the answer: the files the turn edited, with Undo and
+  Review, and the commands it ran with exit code and duration. It covers Bash,
+  Swift Package Manager, and Xcode builds and tests, comes from the tools
+  rather than from the answer, and is saved with the chat. Chats from earlier
+  versions show only their edits.
 - The inspector is open by default in Coding chats, at a narrow width you can
   drag wider. Closing it keeps it closed until you reopen it or restart the
   app. The toolbar button is now **Show inspector**.

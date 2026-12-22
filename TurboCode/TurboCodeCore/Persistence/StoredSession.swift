@@ -196,6 +196,8 @@ nonisolated public struct StoredBlock: Codable, Hashable, Sendable, Identifiable
     public var editorialPublication: EditorialPublicationBlock?
     /// Optional, so sessions saved before task lists decode unchanged (v1).
     public var taskList: TaskListBlock?
+    /// Optional like `taskList`, so earlier sessions decode unchanged (v1).
+    public var commandRuns: [CommandRun]?
     var steeringDelivery: SteeringDeliveryMetadata?
 
     public init(id: String = UUID().uuidString, kind: String, text: String,

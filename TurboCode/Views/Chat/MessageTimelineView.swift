@@ -39,7 +39,10 @@ struct MessageTimelineView: View {
                 let turns = groupBlocks(chatStore.blocks)
 
                 ForEach(turns) { turn in
-                    TurnView(turn: turn)
+                    TurnView(
+                        turn: turn,
+                        isRunning: chatStore.busy && turn.id == turns.last?.id
+                    )
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
                 }
@@ -446,11 +449,17 @@ private struct TimelineTopFade: View {
 
 struct TurnView: View {
     let turn: Turn
+    /// While the turn runs, edits stay where they happen, with their approval
+    /// controls. Once it ends they move under the answer, with the commands.
+    var isRunning = false
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(turn.blocks) { block in
+            ForEach(isRunning ? turn.blocks : turn.blocks.filter { !TurnReceipt.contains($0) }) { block in
                 ChatBlockView(block: block)
+            }
+            if !isRunning, let receipt = TurnReceipt(blocks: turn.blocks) {
+                TurnReceiptView(receipt: receipt)
             }
         }
     }

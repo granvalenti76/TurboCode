@@ -163,7 +163,7 @@ nonisolated enum RuntimeContextHandoff {
         case .editorialPublication:
             guard let publication = block.editorialPublication else { return nil }
             return "EDITORIAL PUBLICATION: \(publication.relativePath); \(publication.wordCount) words"
-        case .reasoning, .tool, .approval, .review, .compaction:
+        case .reasoning, .tool, .approval, .review, .compaction, .commandRuns:
             return nil
         }
     }

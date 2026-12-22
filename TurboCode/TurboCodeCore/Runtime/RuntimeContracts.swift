@@ -378,6 +378,7 @@ nonisolated enum ToolReceipt: Codable, Hashable, Sendable {
     case gitCommit(GitCommitBlock)
     case repositoryChanged(RepositoryMutationReceipt)
     case taskList(TaskListBlock)
+    case commandRun(CommandRun)
 }
 
 /// Normalized completion of a tool invocation.

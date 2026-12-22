@@ -30,6 +30,8 @@ nonisolated public struct ChatBlock: Identifiable, Sendable, Hashable {
     /// Set after init rather than through the initializer so the many
     /// existing `ChatBlock(...)` call sites stay unchanged.
     public var taskList: TaskListBlock?
+    /// Commands run in the turn, in order. Set after init like `taskList`.
+    public var commandRuns: [CommandRun]?
     var steeringDelivery: SteeringDeliveryMetadata?
     /// Live-session previews only. `StoredBlock` deliberately has no counterpart:
     /// image bytes are not persisted, and the file names survive in `text`.
@@ -83,6 +85,42 @@ nonisolated public enum ChatBlockKind: String, Sendable, Hashable, CaseIterable 
     case pluginWidget = "plugin_widget"
     case editorialPublication = "editorial_publication"
     case taskList = "task_list"
+    case commandRuns = "command_runs"
+}
+
+// MARK: - Command Run
+
+/// One command a tool ran on the Mac, with the outcome the tool reported. The
+/// receipt under the answer shows it, so the user can tell what was verified
+/// without trusting the model's account.
+nonisolated public struct CommandRun: Sendable, Hashable, Codable, Identifiable {
+    nonisolated public enum Status: String, Sendable, Hashable, Codable {
+        case succeeded
+        case failed
+        case timedOut
+        case cancelled
+        /// Stopped by the sandbox, or never started.
+        case blocked
+    }
+
+    /// A long inline script is saved with every session and shown on one line.
+    private static let maximumCommandLength = 2_000
+
+    /// Identifier of the tool call.
+    public let id: String
+    public let command: String
+    public let status: Status
+    public let exitCode: Int?
+    /// Seconds the command ran, without the wait for the user's approval.
+    public let duration: Double?
+
+    public init(id: String, command: String, status: Status, exitCode: Int?, duration: Double?) {
+        self.id = id
+        self.command = String(command.prefix(Self.maximumCommandLength))
+        self.status = status
+        self.exitCode = exitCode
+        self.duration = duration
+    }
 }
 
 // MARK: - Task List Block
