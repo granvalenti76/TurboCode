@@ -35,6 +35,19 @@ struct PinnedRequestTests {
         #expect(PinnedRequest(turnID: "missing", blocks: [block]) == nil)
     }
 
+    @Test("The item that arrives at the top edge wins over the one that leaves", arguments: [false, true])
+    @MainActor
+    func trackerFollowsTheTopItem(leavesFirst: Bool) {
+        let tracker = TopEdgeTracker()
+        tracker.report("last", crosses: true)
+        if leavesFirst { tracker.report("last", crosses: false) }
+        tracker.report("previous", crosses: true)
+        if !leavesFirst { tracker.report("last", crosses: false) }
+        #expect(tracker.topItemID == "previous")
+        tracker.report("previous", crosses: false)
+        #expect(tracker.topItemID == nil)
+    }
+
     @Test("Going to the request stops following the live reply")
     func showingTheRequestStopsFollowing() {
         var state = TimelineScrollFollowState()

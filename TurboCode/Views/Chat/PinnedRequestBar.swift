@@ -89,6 +89,25 @@ struct PinnedRequestBar: View {
     }
 }
 
+/// Remembers which items cross the top edge of the timeline.
+///
+/// A class on purpose. When the chat jumps, one item arrives and another leaves
+/// in the same update; with a value in `@State` the second report still read
+/// the old value, and the bar kept showing the wrong request.
+@MainActor
+@Observable
+final class TopEdgeTracker {
+    private(set) var topItemID: String?
+    @ObservationIgnored private var crossing: [String] = []
+
+    func report(_ id: String, crosses: Bool) {
+        crossing.removeAll { $0 == id }
+        if crosses { crossing.append(id) }
+        // Written only on a real change: each write redraws the bar.
+        if topItemID != crossing.last { topItemID = crossing.last }
+    }
+}
+
 /// Tells the timeline when this item is what the reader sees at the top edge.
 ///
 /// Whatever crosses the edge is always laid out, so the item can answer for
@@ -97,8 +116,8 @@ struct TopEdgeReader: ViewModifier {
     nonisolated static let coordinateSpace = "message-timeline"
 
     let id: String
-    /// Identifier of the item at the top edge, shared by the whole timeline.
-    @Binding var topItemID: String?
+    /// Nil in the read-only preview, which has no bar.
+    let tracker: TopEdgeTracker?
 
     func body(content: Content) -> some View {
         content
@@ -106,15 +125,9 @@ struct TopEdgeReader: ViewModifier {
                 let frame = proxy.frame(in: .named(Self.coordinateSpace))
                 return frame.minY < 0 && frame.maxY > PinnedRequestBar.clearance
             } action: { crossesTopEdge in
-                if crossesTopEdge {
-                    topItemID = id
-                } else if topItemID == id {
-                    topItemID = nil
-                }
+                tracker?.report(id, crosses: crossesTopEdge)
             }
             // A long jump can remove the item before it reports leaving.
-            .onDisappear {
-                if topItemID == id { topItemID = nil }
-            }
+            .onDisappear { tracker?.report(id, crosses: false) }
     }
 }

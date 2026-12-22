@@ -26,7 +26,7 @@ struct MessageTimelineView: View {
     @State private var toolActivityIsComplete = false
     @State private var toolActivityDismissalGeneration = UUID()
     /// Turn, or part of the live reply, that crosses the top edge.
-    @State private var topItemID: String?
+    @State private var topEdge = TopEdgeTracker()
 
     /// The live reply is drawn outside the turns, under these identifiers.
     private static let liveItemIDs = ["live-reasoning", "live-assistant"]
@@ -52,7 +52,7 @@ struct MessageTimelineView: View {
                         turn: turn,
                         isRunning: chatStore.busy && turn.id == turns.last?.id,
                         offersCommit: turn.id == commitTurnID,
-                        topItemID: $topItemID
+                        topEdge: topEdge
                     )
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
@@ -63,7 +63,7 @@ struct MessageTimelineView: View {
                     LiveReasoningBlock(text: chatStore.liveReasoning)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
-                        .modifier(TopEdgeReader(id: "live-reasoning", topItemID: $topItemID))
+                        .modifier(TopEdgeReader(id: "live-reasoning", tracker: topEdge))
                         .id("live-reasoning")
                 }
 
@@ -72,7 +72,7 @@ struct MessageTimelineView: View {
                     LiveAssistantBlock(text: chatStore.liveAssistant)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
-                        .modifier(TopEdgeReader(id: "live-assistant", topItemID: $topItemID))
+                        .modifier(TopEdgeReader(id: "live-assistant", tracker: topEdge))
                         .id("live-assistant")
                 }
 
@@ -139,7 +139,7 @@ struct MessageTimelineView: View {
 
     /// Same width and margins as the messages it covers.
     private var pinnedRequestBar: some View {
-        let request = topItemID.flatMap { id in
+        let request = topEdge.topItemID.flatMap { id in
             PinnedRequest(
                 turnID: Self.liveItemIDs.contains(id) ? nil : id,
                 blocks: chatStore.blocks
@@ -511,7 +511,7 @@ struct TurnView: View {
     /// Off by default: the read-only preview has no composer to fill.
     var offersCommit = false
     /// Set by the timeline to pin the request; the preview does not.
-    var topItemID: Binding<String?> = .constant(nil)
+    var topEdge: TopEdgeTracker?
 
     private var request: ChatBlock? {
         turn.blocks.first.flatMap { $0.kind == .user ? $0 : nil }
@@ -541,7 +541,8 @@ struct TurnView: View {
                     }
                 }
             }
-            .modifier(TopEdgeReader(id: turn.id, topItemID: topItemID))
+            .modifier(TopEdgeReader(id: turn.id, tracker: topEdge))
+            .environment(\.isTurnRunning, isRunning)
         }
     }
 }

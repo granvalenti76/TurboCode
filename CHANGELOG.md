@@ -52,6 +52,8 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
 
 - A request prepared in the composer, such as **Create** for `AGENTS.md`, is no
   longer selected as a whole: the next key adds to it instead of erasing it.
+- A task list left with a step in progress no longer pulses after the turn has
+  ended. It kept redrawing the window and used the CPU with the app idle.
 - An answer steered between two tool calls stays below your message, and the
   text written before it is kept.
 - Two steering messages in one Codex turn no longer repeat earlier text, and
