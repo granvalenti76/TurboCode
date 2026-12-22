@@ -7,48 +7,57 @@ formats continue to evolve before 1.0.
 
 ## [0.69] - Unreleased
 
-TurboCode 0.69 puts the session's surroundings next to the chat. In Coding,
-the inspector now opens with an Environment summary, and applied edits can be
-commented line by line and sent back to the model. Steering no longer loses or
-repeats text, and llama-server reuses its prompt cache across new sessions.
+TurboCode 0.69 is about seeing what the model did. Commands appear in the
+chat while they run, and each turn ends with a receipt of the files it edited
+and the commands it ran. The inspector shows the session's environment and
+starts from the list of changed files, and applied edits can be commented line
+by line. The composer shows what fills the context.
 
 ### Features
 
-- **Environment** in the inspector: the workspace and its path, the Git
-  branch, `AGENTS.md`, and the session's connectors, Web Search included. It
-  is shown with or without Git, above the changes. Click its title to reduce
-  it to one line; it stays the way you leave it.
-- **Instructions** opens the `AGENTS.md` the model receives. When there is
-  none, **Create** puts a request to write it in the composer for you to send.
-- **Line comments in Review Changes**: annotate the lines of an applied edit,
-  removed ones included, and send the notes to the model with **Send
-  Review**.
-- **Context breakdown**: click **Context** in the composer to see what fills
-  it: tools, conversation, system prompt, and `AGENTS.md`. The total comes from
-  the provider, the parts are estimates. **Compact Now** is there for the
-  models that support `/compact`.
-- **Changes** in the inspector starts from the list of files and opens one
-  diff at a time. **This chat** lists the uncommitted files the chat edited
-  with the edit tools; **Uncommitted** lists them all, including those changed
-  by shell commands.
-- Diff lines wrap to the width of the inspector. Turn **Wrap Lines** off in
-  the diff options to scroll sideways instead.
+In the chat:
+
 - **Turn receipt** under the answer: the files the turn edited, with Undo and
   Review, and the commands it ran with exit code and duration. It covers Bash,
-  Swift Package Manager, and Xcode builds and tests, comes from the tools
+  Swift Package Manager, and Xcode builds and tests. It comes from the tools
   rather than from the answer, and is saved with the chat. Chats from earlier
   versions show only their edits.
 - **Commands appear while they run**, with the time elapsed, and take their
   result as they finish. They replace the generic "Running command" line.
-- **Commit…** under the latest receipt prepares a commit request in the
-  composer, for the files this chat edited or for all uncommitted ones. You
-  read it and send it; the button goes away once the files are committed.
 - **Your request stays in view**: when the message has scrolled off, a bar at
   the top of the chat shows it, with the progress of its task list. Click it
   to go back to the message.
+- **Commit…** under the latest receipt prepares a commit request in the
+  composer, for the files this chat edited or for all uncommitted ones. You
+  read it and send it; the button goes away once the files are committed.
+- **Line comments in Review Changes**: annotate the lines of an applied edit,
+  removed ones included, and send the notes to the model with **Send
+  Review**.
+
+In the inspector:
+
+- **Environment**: the workspace and its path, the Git branch, `AGENTS.md`,
+  and the session's connectors, Web Search included. It is shown with or
+  without Git, above the changes. Click its title to reduce it to one line; it
+  stays the way you leave it.
+- **Instructions** opens the `AGENTS.md` the model receives. When there is
+  none, **Create** puts a request to write it in the composer for you to send.
+- **Changes** starts from the list of files and opens one diff at a time.
+  **This chat** lists the uncommitted files the chat edited with the edit
+  tools; **Uncommitted** lists them all, including those changed by shell
+  commands.
+- Diff lines wrap to the width of the inspector. Turn **Wrap Lines** off in
+  the diff options to scroll sideways instead.
 - The inspector is open by default in Coding chats, at a narrow width you can
   drag wider. Closing it keeps it closed until you reopen it or restart the
   app. The toolbar button is now **Show inspector**.
+
+In the composer:
+
+- **Context breakdown**: click **Context** to see what fills it: tools,
+  conversation, system prompt, and `AGENTS.md`. The total comes from the
+  provider, the parts are estimates. **Compact Now** is there for the models
+  that support `/compact`.
 
 ### Fixes
 
