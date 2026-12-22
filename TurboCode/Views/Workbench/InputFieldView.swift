@@ -139,6 +139,14 @@ struct InputFieldView: View {
                     // text is inserted externally, not while the user types.
                     if oldValue.isEmpty && !newValue.isEmpty && !isFocused {
                         isFocused = true
+                        // Focusing selects the whole text, so the first key
+                        // would erase the draft. Wait for that selection, then
+                        // leave the caret at the end, ready to add words.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(50))
+                            guard composer.messageText == newValue else { return }
+                            composerSelection = TextSelection(insertionPoint: newValue.endIndex)
+                        }
                     }
                 }
                 .onChange(of: chatStore.busy) { _, isBusy in

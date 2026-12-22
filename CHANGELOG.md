@@ -38,12 +38,20 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
   Swift Package Manager, and Xcode builds and tests, comes from the tools
   rather than from the answer, and is saved with the chat. Chats from earlier
   versions show only their edits.
+- **Commit…** under the latest receipt prepares a commit request in the
+  composer, for the files this chat edited or for all uncommitted ones. You
+  read it and send it; the button goes away once the files are committed.
+- **Your request stays in view**: when the message has scrolled off, a bar at
+  the top of the chat shows it, with the progress of its task list. Click it
+  to go back to the message.
 - The inspector is open by default in Coding chats, at a narrow width you can
   drag wider. Closing it keeps it closed until you reopen it or restart the
   app. The toolbar button is now **Show inspector**.
 
 ### Fixes
 
+- A request prepared in the composer, such as **Create** for `AGENTS.md`, is no
+  longer selected as a whole: the next key adds to it instead of erasing it.
 - An answer steered between two tool calls stays below your message, and the
   text written before it is kept.
 - Two steering messages in one Codex turn no longer repeat earlier text, and
