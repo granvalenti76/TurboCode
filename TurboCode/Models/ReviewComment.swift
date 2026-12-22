@@ -9,12 +9,14 @@ nonisolated enum ReviewDiffSide: String, Sendable, Hashable {
     case original
 }
 
-/// Distinguishes annotations created from a Git diff from those attached to a
-/// current workspace-file preview. Both use the same line UI and prompt shape,
-/// but only Git comments participate in diff reconciliation.
+/// Distinguishes annotations created from a Git diff, a current workspace-file
+/// preview, or the immutable snapshot of an applied edit. All use the same line
+/// UI and prompt shape, but only Git comments participate in diff
+/// reconciliation and only preview comments follow the file on disk.
 nonisolated enum ReviewAnchorOrigin: String, Sendable, Hashable {
     case gitDiff
     case workspaceFile
+    case appliedEdit
 }
 
 /// A content-backed source location that can be resolved again after Git
@@ -28,12 +30,16 @@ nonisolated struct ReviewLineAnchor: Sendable, Hashable {
     let previousContent: String?
     let nextContent: String?
     let fingerprint: String
+    /// Edit receipt that owns an `.appliedEdit` anchor, so a draft never shows
+    /// up on another receipt of the same file. `nil` for every other origin.
+    let receiptID: String?
 
     static func make(
         filePath: String,
         lineIndex: Int,
         lines: [DiffLine],
-        origin: ReviewAnchorOrigin = .gitDiff
+        origin: ReviewAnchorOrigin = .gitDiff,
+        receiptID: String? = nil
     ) -> ReviewLineAnchor? {
         guard lines.indices.contains(lineIndex) else { return nil }
         let line = lines[lineIndex]
@@ -65,7 +71,8 @@ nonisolated struct ReviewLineAnchor: Sendable, Hashable {
                 content: line.content,
                 previous: previous,
                 next: next
-            )
+            ),
+            receiptID: receiptID
         )
     }
 
@@ -228,9 +235,9 @@ nonisolated enum ReviewRequestBuilder {
             let reviewedContent = comment.anchor.content.isEmpty
                 ? "<blank line>"
                 : comment.anchor.content
-            let reviewedLabel = comment.anchor.origin == .gitDiff
-                ? "Reviewed code"
-                : "Reviewed content"
+            let reviewedLabel = comment.anchor.origin == .workspaceFile
+                ? "Reviewed content"
+                : "Reviewed code"
             let context = [
                 comment.anchor.previousContent.map { "Context before: \($0)" },
                 Optional("\(reviewedLabel): \(reviewedContent)"),
@@ -242,8 +249,13 @@ nonisolated enum ReviewRequestBuilder {
             Comment: \(comment.body)
             """
         }.joined(separator: "\n\n")
+        // An applied edit may belong to a folder without Git, so its removed
+        // lines are explained instead of pointing the model at a diff.
+        let removedLineGuidance = sorted.allSatisfy { $0.anchor.origin == .appliedEdit }
+            ? "Removed/original anchors quote the text as it was before the edit under review; those lines are no longer in the file."
+            : "For removed/original anchors, inspect the Git diff when the reviewed line is absent from the current file."
         let prompt = """
-        Apply the following review comments with focused, reviewable edits. Inspect the current surrounding content before changing each file; the line numbers and excerpts identify the reviewed snapshot and may have shifted slightly. For removed/original anchors, inspect the Git diff when the reviewed line is absent from the current file.
+        Apply the following review comments with focused, reviewable edits. Inspect the current surrounding content before changing each file; the line numbers and excerpts identify the reviewed snapshot and may have shifted slightly. \(removedLineGuidance)
 
         \(promptItems)
         """

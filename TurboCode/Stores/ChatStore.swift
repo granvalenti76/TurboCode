@@ -1275,6 +1275,16 @@ public final class ChatStore {
         await sendReviewComments(comments, closesChangesInspector: false)
     }
 
+    /// Sends the annotations of one applied-edit receipt. The availability
+    /// check is the same one that enables the sheet's button.
+    func sendAppliedEditReviewComments(receiptID: String) async {
+        guard canSendAppliedEditReviewComments(receiptID: receiptID) else { return }
+        await sendReviewComments(
+            appliedEditReviewComments(receiptID: receiptID),
+            closesChangesInspector: false
+        )
+    }
+
     private func sendReviewComments(
         _ comments: [ReviewComment],
         closesChangesInspector: Bool

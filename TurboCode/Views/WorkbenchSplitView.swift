@@ -97,7 +97,10 @@ struct WorkbenchSplitView: View {
         // Keep this sheet on the stable workbench root. A receipt row lives in
         // a LazyVStack and may be rebuilt while a response or session changes.
         .sheet(item: diffPatchReviewBinding) { presentation in
-            DiffPatchReviewSheet(patch: presentation.patch)
+            DiffPatchReviewSheet(
+                patch: presentation.patch,
+                commentReceiptID: presentation.id
+            )
         }
         // Cowork deliverables reach the Mac only through this review.
         .sheet(item: Binding(

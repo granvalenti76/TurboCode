@@ -6,7 +6,13 @@ import SwiftUI
 /// a modal with a custom overlay.
 struct DiffPatchReviewSheet: View {
     let patch: DiffPatchBlock
+    /// Receipt that owns line comments. `nil` keeps the sheet read-only, as for
+    /// Studio exports whose files have not reached the Mac yet.
+    let commentReceiptID: String?
 
+    @Environment(ChatStore.self) private var chatStore
+    @State private var editingAnchor: ReviewLineAnchor?
+    @State private var showsDiscardConfirmation = false
     @Environment(\.dismiss) private var dismiss
     @State private var selectedPath: String?
 
@@ -21,8 +27,9 @@ struct DiffPatchReviewSheet: View {
         snapshots.first(where: { $0.path == selectedPath }) ?? snapshots.first
     }
 
-    init(patch: DiffPatchBlock) {
+    init(patch: DiffPatchBlock, commentReceiptID: String? = nil) {
         self.patch = patch
+        self.commentReceiptID = commentReceiptID
         _selectedPath = State(initialValue: patch.reviewFiles?.first?.path)
     }
 
@@ -41,9 +48,18 @@ struct DiffPatchReviewSheet: View {
             } else {
                 reviewDetail
             }
+
+            if let commentReceiptID,
+               !chatStore.appliedEditReviewComments(receiptID: commentReceiptID).isEmpty {
+                Divider()
+                reviewBar(receiptID: commentReceiptID)
+            }
         }
         .frame(minWidth: 860, idealWidth: 1080, minHeight: 580, idealHeight: 720)
         .background(.background)
+        // An editor left open on another file is off screen; drop it so Esc
+        // closes the sheet again.
+        .onChange(of: selectedPath) { editingAnchor = nil }
     }
 
     private var header: some View {
@@ -59,12 +75,55 @@ struct DiffPatchReviewSheet: View {
 
             changeSummary(additions: patch.additions, deletions: patch.deletions)
 
+            // Esc belongs to the open comment editor first, so it does not
+            // close the sheet under a comment being written.
             Button("Done") { dismiss() }
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(editingAnchor == nil ? .cancelAction : nil)
         }
         .padding(.horizontal, 18)
         .frame(height: 54)
         .background(.bar)
+    }
+
+    private func reviewBar(receiptID: String) -> some View {
+        let count = chatStore.appliedEditReviewComments(receiptID: receiptID).count
+        return HStack(spacing: 10) {
+            Label(
+                "\(count) \(count == 1 ? "comment" : "comments")",
+                systemImage: "text.bubble"
+            )
+            .font(.system(size: 11.5, weight: .medium))
+
+            Spacer(minLength: 8)
+
+            Button("Discard") { showsDiscardConfirmation = true }
+                .buttonStyle(.borderless)
+
+            Button("Send Review") {
+                // The turn outlives the sheet, so close before awaiting it.
+                dismiss()
+                Task {
+                    await chatStore.sendAppliedEditReviewComments(receiptID: receiptID)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(!chatStore.canSendAppliedEditReviewComments(receiptID: receiptID))
+            .help("Send these comments to the model as one request")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.bar)
+        .confirmationDialog(
+            "Discard all comments on these changes?",
+            isPresented: $showsDiscardConfirmation
+        ) {
+            Button("Discard Comments", role: .destructive) {
+                editingAnchor = nil
+                chatStore.discardAppliedEditReviewComments(receiptID: receiptID)
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var fileSidebar: some View {
@@ -117,7 +176,14 @@ struct DiffPatchReviewSheet: View {
 
                 Divider()
 
-                DiffReviewFileView(snapshot: snapshot)
+                DiffReviewFileView(
+                    snapshot: snapshot,
+                    commentReceiptID: commentReceiptID,
+                    editingAnchor: $editingAnchor
+                )
+                // Line identity restarts per file; rebuild to avoid carrying
+                // hover or editor state across files.
+                .id(snapshot.path)
             }
         } else {
             ContentUnavailableView(
@@ -143,17 +209,28 @@ struct DiffPatchReviewSheet: View {
 
 private struct DiffReviewFileView: View {
     let snapshot: DiffReviewFileSnapshot
+    let commentReceiptID: String?
+    @Binding var editingAnchor: ReviewLineAnchor?
+    @Environment(ChatStore.self) private var chatStore
     private let lines: [DiffReviewLine]
+    private let anchorLines: [DiffLine]
     private let lineNumberColumnWidth: CGFloat
     private let minimumContentWidth: CGFloat
 
-    init(snapshot: DiffReviewFileSnapshot) {
+    init(
+        snapshot: DiffReviewFileSnapshot,
+        commentReceiptID: String?,
+        editingAnchor: Binding<ReviewLineAnchor?>
+    ) {
         self.snapshot = snapshot
+        self.commentReceiptID = commentReceiptID
+        _editingAnchor = editingAnchor
         let lines = DiffReviewLineBuilder.lines(
             original: snapshot.originalText,
             modified: snapshot.modifiedText
         )
         self.lines = lines
+        anchorLines = lines.map(\.anchorLine)
         lineNumberColumnWidth = DiffReviewLayout.lineNumberColumnWidth(for: lines)
         minimumContentWidth = DiffReviewLayout.minimumContentWidth(
             for: lines,
@@ -168,13 +245,11 @@ private struct DiffReviewFileView: View {
             ScrollView([.horizontal, .vertical]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines) { line in
-                        DiffReviewLineRow(
-                            line: line,
-                            lineNumberColumnWidth: lineNumberColumnWidth
+                        lineRow(
+                            line,
+                            contentWidth: contentWidth,
+                            viewportWidth: geometry.size.width
                         )
-                        // A concrete width creates genuine horizontal overflow;
-                        // LazyVStack otherwise adopts the viewport and clips text.
-                        .frame(width: contentWidth, alignment: .leading)
                     }
                 }
                 .frame(width: contentWidth, alignment: .leading)
@@ -184,11 +259,81 @@ private struct DiffReviewFileView: View {
         .background(Color(nsColor: .textBackgroundColor))
         .accessibilityLabel("Full file changes for \(snapshot.path)")
     }
+
+    @ViewBuilder
+    private func lineRow(
+        _ line: DiffReviewLine,
+        contentWidth: CGFloat,
+        viewportWidth: CGFloat
+    ) -> some View {
+        let anchor = commentReceiptID.flatMap { receiptID in
+            ReviewLineAnchor.make(
+                filePath: snapshot.path,
+                lineIndex: line.id,
+                lines: anchorLines,
+                origin: .appliedEdit,
+                receiptID: receiptID
+            )
+        }
+        let comment = anchor.flatMap(comment(matching:))
+        let isEditing = anchor != nil && editingAnchor == anchor
+
+        DiffReviewLineRow(
+            line: line,
+            lineNumberColumnWidth: lineNumberColumnWidth,
+            hasComment: comment != nil,
+            isEditing: isEditing,
+            onRequestComment: anchor.map { anchor in { editingAnchor = anchor } }
+        )
+        // A concrete width creates genuine horizontal overflow; LazyVStack
+        // otherwise adopts the viewport and clips text.
+        .frame(width: contentWidth, alignment: .leading)
+
+        if isEditing, let anchor {
+            let gutterWidth = lineNumberColumnWidth * 2
+            ReviewCommentEditor(
+                anchor: anchor,
+                existingComment: comment,
+                gutterWidth: gutterWidth,
+                onCancel: { editingAnchor = nil },
+                onSave: { body in
+                    _ = chatStore.upsertReviewComment(
+                        id: comment?.id,
+                        anchor: anchor,
+                        body: body
+                    )
+                    editingAnchor = nil
+                },
+                onRemove: comment.map { existing in
+                    {
+                        chatStore.removeReviewComment(existing.id)
+                        editingAnchor = nil
+                    }
+                }
+            )
+            .frame(width: viewportWidth, alignment: .leading)
+        }
+    }
+
+    private func comment(matching anchor: ReviewLineAnchor) -> ReviewComment? {
+        guard let receiptID = anchor.receiptID else { return nil }
+        return chatStore.appliedEditReviewComments(receiptID: receiptID).first {
+            $0.anchor.filePath == anchor.filePath
+                && $0.anchor.side == anchor.side
+                && $0.anchor.lineNumber == anchor.lineNumber
+                && $0.anchor.content == anchor.content
+        }
+    }
 }
 
 private struct DiffReviewLineRow: View {
     let line: DiffReviewLine
     let lineNumberColumnWidth: CGFloat
+    let hasComment: Bool
+    let isEditing: Bool
+    let onRequestComment: (() -> Void)?
+
+    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -224,8 +369,47 @@ private struct DiffReviewLineRow: View {
                     .frame(width: 2)
             }
         }
+        .background(isEditing ? Color.accentColor.opacity(0.12) : .clear)
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.accessibilityLabel)
+        // The hover button is invisible at rest, so VoiceOver gets the same
+        // command as an action on the line itself.
+        .accessibilityActions {
+            if let onRequestComment {
+                Button(hasComment ? "Edit comment" : "Comment", action: onRequestComment)
+            }
+        }
+        .overlay(alignment: .leading) { commentButton }
+    }
+
+    /// Sits on the boundary between gutter and marker, like the inspector's.
+    @ViewBuilder
+    private var commentButton: some View {
+        if let onRequestComment {
+            let isVisible = isHovering || hasComment || isEditing
+            Button(action: onRequestComment) {
+                Image(systemName: hasComment ? "text.bubble.fill" : "plus")
+                    .font(.system(size: hasComment ? 8 : 10, weight: .bold))
+                    .foregroundStyle(Color(nsColor: .alternateSelectedControlTextColor))
+                    .frame(width: 20, height: 20)
+                    .background(
+                        hasComment || isEditing ? Color.accentColor : Color.primary.opacity(0.8),
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .opacity(isVisible ? 1 : 0)
+            .offset(x: lineNumberColumnWidth * 2 - 10)
+            .onHover { if $0 { isHovering = true } }
+            .help(hasComment ? "Edit line comment" : "Comment on this line")
+            .accessibilityLabel(
+                hasComment
+                    ? "Edit comment on \(line.accessibilityLabel)"
+                    : "Comment on \(line.accessibilityLabel)"
+            )
+        }
     }
 
     private func lineNumber(_ value: Int?) -> some View {
@@ -318,6 +502,23 @@ nonisolated struct DiffReviewLine: Identifiable, Sendable, Hashable {
         let lineNumber = newLineNumber ?? oldLineNumber
         let location = lineNumber.map { "line \($0)" } ?? "line"
         return "\(kind.accessibilityName), \(location): \(text)"
+    }
+}
+
+nonisolated extension DiffReviewLine {
+    /// The shape review anchors are built from, shared with the Git inspector.
+    var anchorLine: DiffLine {
+        let type: DiffLineType = switch kind {
+        case .context: .context
+        case .addition: .added
+        case .removal: .removed
+        }
+        return DiffLine(
+            oldLineNumber: oldLineNumber,
+            newLineNumber: newLineNumber,
+            content: text,
+            type: type
+        )
     }
 }
 
