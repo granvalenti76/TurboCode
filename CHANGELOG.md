@@ -5,6 +5,46 @@ All notable changes to TurboCode are documented in this file.
 The project follows Semantic Versioning while its public API and persisted
 formats continue to evolve before 1.0.
 
+## [0.69] - Unreleased
+
+TurboCode 0.69 puts the session's surroundings next to the chat. In Coding,
+the inspector now opens with an Environment summary, and applied edits can be
+commented line by line and sent back to the model. Steering no longer loses or
+repeats text, and llama-server reuses its prompt cache across new sessions.
+
+### Features
+
+- **Environment** in the inspector: the workspace and its path, the Git
+  branch, `AGENTS.md`, and the session's connectors, Web Search included. It
+  is shown with or without Git, above the changes.
+- **Instructions** opens the `AGENTS.md` the model receives. When there is
+  none, **Create** puts a request to write it in the composer for you to send.
+- **Line comments in Review Changes**: annotate the lines of an applied edit,
+  removed ones included, and send the notes to the model with **Send
+  Review**.
+- The inspector is open by default in Coding chats, at a narrow width you can
+  drag wider. Closing it keeps it closed until you reopen it or restart the
+  app. The toolbar button is now **Show inspector**.
+
+### Fixes
+
+- An answer steered between two tool calls stays below your message, and the
+  text written before it is kept.
+- Two steering messages in one Codex turn no longer repeat earlier text, and
+  a delivered message is shown once.
+- Saving while an answer streams, for instance by opening the transcript, no
+  longer records a second, partial copy of it.
+- A folder without Git no longer shows "Changes unavailable" in the
+  inspector.
+- New sessions with the same configuration keep the same prompt prefix, so
+  llama-server no longer recomputes it for each one.
+
+### Interventions
+
+- The Studio prompt no longer names the session directory, and the PDF
+  commands in the documents and presentations skills use `$PWD`.
+- Chat-completions requests send tools sorted by name.
+
 ## [0.68] - 2026-12-18
 
 TurboCode 0.68 adds Anthropic as a hosted provider. Claude models run
