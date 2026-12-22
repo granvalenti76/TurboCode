@@ -382,7 +382,11 @@ actor LLMRuntime {
     /// generation only and therefore never leak into persistence or inspection.
     func foundationModelsCanonicalTranscript() async -> Transcript? {
         guard let foundationModelsRuntime else { return nil }
-        return await foundationModelsRuntime.canonicalTranscript()
+        // Saves can happen at any time: queued steering, a rename, or the
+        // Transcript sheet. The reservation says whether entries are final.
+        return await foundationModelsRuntime.canonicalTranscript(
+            turnInProgress: activeTurnID != nil
+        )
     }
 
     func foundationModelsContextProjection() async -> TranscriptContextProjection? {

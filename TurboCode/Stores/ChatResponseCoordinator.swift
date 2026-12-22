@@ -308,7 +308,8 @@ final class ChatResponseCoordinator {
             displayText: visibleInTimeline ? displayText : nil,
             placeholderID: placeholderID,
             model: modelName,
-            turnID: turnID
+            turnID: turnID,
+            assistantTextScope: .turn
         )
         let diagnosticsCapture = await diagnostics.beginCodexRun(
             mode: mode,
@@ -464,9 +465,16 @@ final class ChatResponseCoordinator {
             await finishTurn(.succeeded, turnID: turnID)
             result = Result(errorMessage: nil, touchedConversation: true)
         case .cancelled:
+            // Text before a steering message is already in its own block.
             let partialText = backendResult.assistantText.isEmpty
-                ? backendResult.reasoningText
-                : backendResult.assistantText
+                ? presenter.segmentedReasoningText(
+                    backendResult.reasoningText,
+                    turnID: turnID
+                )
+                : presenter.segmentedAssistantText(
+                    backendResult.assistantText,
+                    turnID: turnID
+                )
             presenter.replaceResponse(
                 placeholderID: outputPlaceholderID,
                 block: ChatBlock(
@@ -577,7 +585,8 @@ final class ChatResponseCoordinator {
             imageThumbnails: imageAttachments.map(\.thumbnail),
             placeholderID: placeholderID,
             model: modelName,
-            turnID: turnID
+            turnID: turnID,
+            assistantTextScope: .modelRequest
         )
         productGuidePresentation = nil
         completedRootWrite = nil
@@ -668,15 +677,28 @@ final class ChatResponseCoordinator {
             return Result(errorMessage: nil, touchedConversation: false)
         }
         toolInteractions.clearActivities()
+        // Steering delivered at a tool boundary closed the first segment and
+        // opened a new placeholder below the user's message. Settling on the
+        // original one would lose the answer or place it above the steering.
+        let outputPlaceholderID = presenter.placeholderID(
+            for: turnID,
+            fallback: placeholderID
+        )
         var result = Result(errorMessage: nil, touchedConversation: false)
 
         switch backendResult.outcome {
         case .succeeded:
             let content = backendResult.assistantText
-            let reasoning = backendResult.reasoningText
+            let reasoning = presenter.segmentedReasoningText(
+                backendResult.reasoningText,
+                turnID: turnID
+            )
             let rawFinalText = content.isEmpty
                 ? reasoning
-                : Self.userVisibleAssistantText(content)
+                : presenter.segmentedAssistantText(
+                    Self.userVisibleAssistantText(content),
+                    turnID: turnID
+                )
             let finalText = NativeToolEchoFilter.filtering(
                 rawFinalText,
                 workspaceListings: presenter.workspaceListings
@@ -684,7 +706,7 @@ final class ChatResponseCoordinator {
             let assistantBlock = finalText.trimmingCharacters(
                 in: .whitespacesAndNewlines
             ).isEmpty ? nil : ChatBlock(
-                id: placeholderID,
+                id: outputPlaceholderID,
                 kind: productGuidePresentation == nil
                     ? .assistant
                     : .productGuide,
@@ -700,7 +722,7 @@ final class ChatResponseCoordinator {
                 )
                 : nil
             presenter.finalizeResponse(
-                placeholderID: placeholderID,
+                placeholderID: outputPlaceholderID,
                 assistantBlock: assistantBlock,
                 reasoningBlock: reasoningBlock
             )
@@ -711,9 +733,9 @@ final class ChatResponseCoordinator {
             let stoppedText = completedRootWrite.map { "Created `\($0)`." }
                 ?? "Response stopped because the on-device model began repeating output. Please retry."
             presenter.replaceResponse(
-                placeholderID: placeholderID,
+                placeholderID: outputPlaceholderID,
                 block: ChatBlock(
-                    id: placeholderID,
+                    id: outputPlaceholderID,
                     kind: .assistant,
                     text: stoppedText,
                     model: modelName
@@ -732,27 +754,34 @@ final class ChatResponseCoordinator {
         case .cancelled:
             let content = backendResult.assistantText
             let reasoning = backendResult.reasoningText
-            let visibleContent = Self.userVisibleAssistantText(content)
+            let visibleContent = presenter.segmentedAssistantText(
+                Self.userVisibleAssistantText(content),
+                turnID: turnID
+            )
+            let visibleReasoning = presenter.segmentedReasoningText(
+                reasoning,
+                turnID: turnID
+            )
             let assistantBlock = ChatBlock(
-                id: placeholderID,
+                id: outputPlaceholderID,
                 kind: .assistant,
                 text: visibleContent.isEmpty
                     ? "Response interrupted."
                     : visibleContent,
                 model: modelName
             )
-            let reasoningBlock = reasoning.trimmingCharacters(
+            let reasoningBlock = visibleReasoning.trimmingCharacters(
                 in: .whitespacesAndNewlines
             ).isEmpty ? nil : ChatBlock(
                 kind: .reasoning,
-                text: reasoning,
+                text: visibleReasoning,
                 model: modelName
             )
             // A cancelled provider turn is still part of the conversation.
             // Keep reasoning and visible output as distinct blocks so session
             // reconciliation can preserve the same semantic boundary.
             presenter.finalizeResponse(
-                placeholderID: placeholderID,
+                placeholderID: outputPlaceholderID,
                 assistantBlock: assistantBlock,
                 reasoningBlock: reasoningBlock
             )
@@ -772,9 +801,9 @@ final class ChatResponseCoordinator {
         case .failed(let failure):
             let message = failure.message
             presenter.replaceResponse(
-                placeholderID: placeholderID,
+                placeholderID: outputPlaceholderID,
                 block: ChatBlock(
-                    id: placeholderID,
+                    id: outputPlaceholderID,
                     kind: .assistant,
                     text: "Error: \(message)",
                     model: modelName
@@ -811,7 +840,7 @@ final class ChatResponseCoordinator {
         if activeEditGroupID == editGroupID {
             activeEditGroupID = nil
         }
-        presenter.finishResponse(placeholderID: placeholderID)
+        presenter.finishResponse(placeholderID: outputPlaceholderID)
         presenter.clearEditGroup(editGroupID)
         await diagnostics.recordBoundaries(
             backend: backend,

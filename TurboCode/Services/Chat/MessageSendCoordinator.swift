@@ -310,10 +310,12 @@ final class MessageSendCoordinator {
                 guard let self else { return }
                 let result: ChatResponseCoordinator.Result
                 if backend == .codex {
+                    // `presentSteeringDelivery` above already shows the
+                    // message, with its delivery metadata.
                     await self.performCodex(
                         displayText: displayText,
                         promptText: promptText,
-                        visibleInTimeline: true,
+                        visibleInTimeline: false,
                         turnID: turnID
                     )
                     switch await self.runtime.currentTurnState?.outcome {
