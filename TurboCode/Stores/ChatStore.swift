@@ -1905,6 +1905,12 @@ public final class ChatStore {
         // whenever the panel opens. Files staged or modified outside TurboCode
         // would otherwise stay invisible until a manual refresh or workspace
         // switch. Toggling the panel closed must not trigger a reload.
+        // The default view has no explicit mode, so toggling it means closing.
+        if mode == .changes, presentedInspectorMode == .changes {
+            closeRightPanel()
+            return
+        }
+        if mode == .changes { workbenchStore.inspectorDismissed = false }
         let opensChangesPanel = mode == .changes && workbenchStore.rightPanelMode != .changes
         workbenchStore.toggleRightPanel(mode)
         if opensChangesPanel {
@@ -1921,6 +1927,7 @@ public final class ChatStore {
     /// Closes the system inspector without discarding its conversation-local
     /// data, allowing the user to reopen the completed Activity summary.
     func closeRightPanel() {
+        workbenchStore.inspectorDismissed = true
         workbenchStore.rightPanelMode = nil
     }
 

@@ -102,8 +102,18 @@ extension ChatStore {
         workbenchStore.rightPanelMode
     }
 
+    /// The inspector actually on screen: an explicit selection, or else the
+    /// Environment and changes view that a Coding chat shows by default.
+    public var presentedInspectorMode: RightPanelMode? {
+        if let rightPanelMode { return rightPanelMode }
+        let showsByDefault = !workbenchStore.inspectorDismissed
+            && route == .chat
+            && activeDomain != .cowork
+        return showsByDefault ? .changes : nil
+    }
+
     public var rightPanelVisible: Bool {
-        workbenchStore.rightPanelVisible
+        presentedInspectorMode != nil
     }
 
     public var rightSidebarWidth: CGFloat {

@@ -64,7 +64,11 @@ final class WorkbenchStore {
     var leftSidebarCollapsed = false
     var leftSidebarWidth: CGFloat = 304
     var rightPanelMode: RightPanelMode?
-    var rightSidebarWidth: CGFloat = 360
+    /// Set when the user closes the inspector. Until then a Coding chat shows
+    /// it even when nothing has been selected; context resets that clear
+    /// `rightPanelMode` do not count as closing it.
+    var inspectorDismissed = false
+    var rightSidebarWidth: CGFloat = InspectorWidth.minimum
     var terminalPresented = false
     var inspectedGitCommit: GitCommitBlock?
     var inspectedWorkspaceListingID: String?

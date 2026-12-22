@@ -25,25 +25,51 @@ struct InspectorPanelView: View {
             } else if chatStore.rightPanelMode == .commit,
                let receipt = chatStore.inspectedGitCommit {
                 GitCommitInspectorView(receipt: receipt)
-            } else if chatStore.isLoadingDiffs {
-                stateView(icon: nil, title: "Loading changes", subtitle: nil, showsProgress: true)
-            } else if let error = chatStore.diffLoadError {
-                stateView(
-                    icon: "exclamationmark.triangle",
-                    title: "Changes unavailable",
-                    subtitle: error
-                )
-            } else if chatStore.diffSections.isEmpty {
-                stateView(
-                    icon: "checkmark.circle",
-                    title: "No changes",
-                    subtitle: "The working tree is clean"
-                )
             } else {
-                FileInspectorView(sections: chatStore.diffSections)
+                VStack(spacing: 0) {
+                    // Studio works inside its VM, so the Mac environment
+                    // summary applies to Coding sessions only.
+                    if chatStore.activeDomain != .cowork {
+                        EnvironmentSectionView()
+                        Divider()
+                    }
+                    changes
+                }
+                // The default inspector appears without a toggle, which is
+                // what otherwise loads the diffs.
+                .task(id: chatStore.workspaceRoot) {
+                    await chatStore.reloadDiffs()
+                }
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    @ViewBuilder
+    private var changes: some View {
+        if chatStore.isLoadingDiffs {
+            stateView(icon: nil, title: "Loading changes", subtitle: nil, showsProgress: true)
+        } else if !chatStore.workspaceRoot.isEmpty, !chatStore.isGitRepository {
+            // A folder without Git is an ordinary case: there are no changes
+            // to report, so the space below Environment stays empty.
+            Color.clear
+        } else if let error = chatStore.diffLoadError {
+            stateView(
+                icon: "exclamationmark.triangle",
+                title: "Changes unavailable",
+                subtitle: error
+            )
+        } else if chatStore.diffSections.isEmpty {
+            stateView(
+                icon: "checkmark.circle",
+                title: "No changes",
+                subtitle: chatStore.workspaceRoot.isEmpty
+                    ? "Choose a workspace to see its changes"
+                    : "The working tree is clean"
+            )
+        } else {
+            FileInspectorView(sections: chatStore.diffSections)
+        }
     }
 
     private func stateView(
