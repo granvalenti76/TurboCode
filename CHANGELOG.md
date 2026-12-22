@@ -38,6 +38,8 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
   Swift Package Manager, and Xcode builds and tests, comes from the tools
   rather than from the answer, and is saved with the chat. Chats from earlier
   versions show only their edits.
+- **Commands appear while they run**, with the time elapsed, and take their
+  result as they finish. They replace the generic "Running command" line.
 - **Commit…** under the latest receipt prepares a commit request in the
   composer, for the files this chat edited or for all uncommitted ones. You
   read it and send it; the button goes away once the files are committed.

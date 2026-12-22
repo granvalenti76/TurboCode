@@ -48,9 +48,50 @@ struct TurnReceiptView: View {
     }
 }
 
+/// The commands of the turn in progress, the running ones included. It sits
+/// where the receipt will be, so the end of the turn does not move it.
+struct LiveCommandRunsView: View {
+    let runs: [CommandRun]
+    @Environment(ChatStore.self) private var chatStore
+
+    var body: some View {
+        let running = CommandRunsPresentation.running(in: chatStore.toolActivities, finished: runs)
+        if !runs.isEmpty || !running.isEmpty {
+            CommandRunsView(runs: runs, running: running, startsExpanded: true)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(.separator.opacity(0.7), lineWidth: 1)
+                }
+        }
+    }
+}
+
+nonisolated enum CommandRunsPresentation {
+    /// Commands still running. The result arrives a moment before the activity
+    /// ends; without this check the same command would show twice.
+    static func running(in activities: [ToolActivity], finished: [CommandRun]) -> [ToolActivity] {
+        activities.filter { activity in
+            activity.command != nil && !finished.contains { $0.id == activity.id }
+        }
+    }
+
+    static func title(finished: [CommandRun], runningCount: Int) -> String {
+        func commands(_ count: Int) -> String { "\(count) \(count == 1 ? "command" : "commands")" }
+        guard !finished.isEmpty else { return "Running \(commands(runningCount))" }
+        let failed = finished.count { $0.status != .succeeded }
+        return [
+            "Ran \(commands(finished.count))",
+            failed > 0 ? "\(failed) failed" : nil,
+            runningCount > 0 ? "\(runningCount) running" : nil
+        ].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
 /// Commands of a turn: one line that opens to the single commands.
 struct CommandRunsView: View {
     let runs: [CommandRun]
+    let running: [ToolActivity]
     @State private var isExpanded: Bool
     @State private var showsAll = false
 
@@ -59,19 +100,15 @@ struct CommandRunsView: View {
 
     /// Closed when the turn edited nothing: the commands of a question are
     /// mostly searches, and would weigh more than the answer.
-    init(runs: [CommandRun], startsExpanded: Bool) {
+    init(runs: [CommandRun], running: [ToolActivity] = [], startsExpanded: Bool) {
         self.runs = runs
+        self.running = running
         _isExpanded = State(initialValue: startsExpanded)
     }
 
     private var hiddenCount: Int {
-        showsAll ? 0 : max(0, runs.count - Self.visibleCount)
-    }
-
-    private var title: String {
-        let failed = runs.count { $0.status != .succeeded }
-        let ran = "Ran \(runs.count) \(runs.count == 1 ? "command" : "commands")"
-        return failed == 0 ? ran : "\(ran), \(failed) failed"
+        // Running commands always show and take their part of the space.
+        showsAll ? 0 : max(0, runs.count - max(0, Self.visibleCount - running.count))
     }
 
     var body: some View {
@@ -80,7 +117,7 @@ struct CommandRunsView: View {
                 withAnimation(.easeInOut(duration: 0.16)) { isExpanded.toggle() }
             } label: {
                 HStack(spacing: 8) {
-                    Text(title)
+                    Text(CommandRunsPresentation.title(finished: runs, runningCount: running.count))
                         .font(.system(size: 12.5, weight: .medium))
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -112,6 +149,9 @@ struct CommandRunsView: View {
                     ForEach(runs.dropFirst(hiddenCount)) { run in
                         CommandRunRow(run: run)
                     }
+                    ForEach(running) { activity in
+                        RunningCommandRow(command: activity.command ?? "", startedAt: activity.startedAt)
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
@@ -120,14 +160,46 @@ struct CommandRunsView: View {
     }
 }
 
+/// A script can span lines; the row shows the first and marks the rest.
+private func firstLine(of command: String) -> String {
+    let lines = command.split(separator: "\n", maxSplits: 1)
+    return (lines.first.map(String.init) ?? "") + (lines.count > 1 ? " …" : "")
+}
+
+/// Same metrics as `CommandRunRow`, which replaces it when the command ends.
+private struct RunningCommandRow: View {
+    let command: String
+    let startedAt: Date
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .scaleEffect(0.6)
+                .frame(width: 14, height: 14)
+                .accessibilityHidden(true)
+            Text(firstLine(of: command))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 8)
+            // Includes any wait for the user's approval, unlike the final time.
+            TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                Text(TurnElapsedFormat.string(seconds: context.date.timeIntervalSince(startedAt)))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .accessibilityHidden(true)
+        }
+        .font(.system(size: 12, design: .monospaced))
+        .frame(minHeight: 26)
+        .help(command)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("Running")
+    }
+}
+
 private struct CommandRunRow: View {
     let run: CommandRun
-
-    /// A script can span lines; the row shows the first and marks the rest.
-    private var firstLine: String {
-        let lines = run.command.split(separator: "\n", maxSplits: 1)
-        return (lines.first.map(String.init) ?? "") + (lines.count > 1 ? " …" : "")
-    }
 
     private var outcome: String {
         switch run.status {
@@ -146,7 +218,7 @@ private struct CommandRunRow: View {
                 .foregroundStyle(run.status == .succeeded ? Color.green : Color.red)
                 .frame(width: 14)
                 .accessibilityHidden(true)
-            Text(firstLine)
+            Text(firstLine(of: run.command))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 8)

@@ -26,6 +26,35 @@ nonisolated enum CommandRunReader {
         }
     }
 
+    /// The command a call is about to run, for the row shown while it runs.
+    /// Nil for calls that inspect or prepare files: they may run nothing, and
+    /// the row would vanish without a result.
+    static func startedCommand(toolName: String, argumentsJSON: String) -> String? {
+        let action = argument("action", in: argumentsJSON)
+        switch toolName {
+        case "bash":
+            return argument("command", in: argumentsJSON)
+        case "swift_package_manager":
+            return switch action {
+            case "build": "swift build"
+            case "test": joined("swift test", "--filter", argument("filter", in: argumentsJSON))
+            case "run": joined("swift run", nil, argument("product", in: argumentsJSON))
+            case "resolve", "update": "swift package \(action ?? "")"
+            default: nil
+            }
+        case "xcode_project":
+            guard let action, action == "build" || action == "test" else { return nil }
+            return joined("xcodebuild \(action)", "-scheme", argument("scheme", in: argumentsJSON))
+        default:
+            return nil
+        }
+    }
+
+    private static func joined(_ command: String, _ flag: String?, _ value: String?) -> String {
+        guard let value else { return command }
+        return [command, flag, value].compactMap { $0 }.joined(separator: " ")
+    }
+
     // MARK: Bash
 
     private static func bash(id: String, command: String?, output: String) -> CommandRun? {

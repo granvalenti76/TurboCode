@@ -381,6 +381,10 @@ final class ChatResponseCoordinator {
                             summary,
                             toolName: call.tool,
                             owner: .coordinator
+                        ),
+                        command: CommandRunReader.startedCommand(
+                            toolName: call.tool,
+                            argumentsJSON: CodexBackendSession.jsonString(call.arguments)
                         )
                     )
                     self.coordinatorToolStarted(
@@ -888,6 +892,10 @@ final class ChatResponseCoordinator {
                 Self.toolSummary(for: call),
                 toolName: call.toolName,
                 owner: owner
+            ),
+            command: CommandRunReader.startedCommand(
+                toolName: call.toolName,
+                argumentsJSON: call.arguments.jsonString
             )
         )
     }

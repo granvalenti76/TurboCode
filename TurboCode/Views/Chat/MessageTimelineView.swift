@@ -76,7 +76,9 @@ struct MessageTimelineView: View {
                         .id("live-assistant")
                 }
 
-                if chatStore.busy || retainedToolActivity != nil {
+                // A running command has its own row, with the same news.
+                if chatStore.activeToolActivity?.command == nil,
+                   chatStore.busy || retainedToolActivity != nil {
                     modelActivityIndicator
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
@@ -195,7 +197,8 @@ struct MessageTimelineView: View {
         }
     }
 
-    private func updateToolActivityPresentation(for activity: ToolActivity?) {
+    private func updateToolActivityPresentation(for current: ToolActivity?) {
+        let activity = current?.command == nil ? current : nil
         toolActivityDismissalGeneration = UUID()
 
         if let activity {
@@ -533,6 +536,9 @@ struct TurnView: View {
             VStack(spacing: 8) {
                 ForEach(replyBlocks) { block in
                     ChatBlockView(block: block)
+                }
+                if isRunning {
+                    LiveCommandRunsView(runs: turn.blocks.flatMap { $0.commandRuns ?? [] })
                 }
                 if !isRunning, let receipt = TurnReceipt(blocks: turn.blocks) {
                     TurnReceiptView(receipt: receipt)

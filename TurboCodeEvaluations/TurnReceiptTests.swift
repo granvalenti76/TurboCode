@@ -109,6 +109,47 @@ struct TurnReceiptTests {
         #expect(TurnReceipt(blocks: [answer]) == nil)
     }
 
+    // MARK: While the turn runs
+
+    @Test("A starting call names its command only when it will run one", arguments: [
+        ("bash", ["command": "ls -la"], "ls -la"),
+        ("swift_package_manager", ["action": "test", "filter": "A"], "swift test --filter A"),
+        ("swift_package_manager", ["action": "describe"], nil),
+        ("xcode_project", ["action": "build", "scheme": "App"], "xcodebuild build -scheme App"),
+        ("xcode_project", ["action": "inspect"], nil),
+        ("read_file", ["path": "a"], nil)
+    ] as [(String, [String: String], String?)])
+    func namesTheStartedCommand(tool: String, arguments: [String: String], expected: String?) throws {
+        let json = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
+        #expect(CommandRunReader.startedCommand(toolName: tool, argumentsJSON: json) == expected)
+    }
+
+    @Test("A command is shown once, first running and then with its result")
+    @MainActor
+    func runningCommandGivesWayToItsResult() {
+        let store = ToolInteractionStore()
+        store.beginActivity(id: "read", toolName: "read_file", summary: "Reading a")
+        store.beginActivity(id: "1", toolName: "bash", summary: "Running command", command: "true")
+        func running(_ finished: [CommandRun]) -> [String] {
+            CommandRunsPresentation.running(in: store.activities, finished: finished).map(\.id)
+        }
+        #expect(running([]) == ["1"])
+        #expect(running([run("1")]).isEmpty)
+
+        // Stop clears the activities, so no row keeps spinning.
+        store.clearActivities()
+        #expect(running([]).isEmpty)
+    }
+
+    @Test("The title counts finished, failed and running commands")
+    func titles() {
+        let failed = CommandRun(id: "2", command: "false", status: .failed, exitCode: 1, duration: 0)
+        #expect(CommandRunsPresentation.title(finished: [], runningCount: 1) == "Running 1 command")
+        #expect(CommandRunsPresentation.title(finished: [run("1")], runningCount: 0) == "Ran 1 command")
+        #expect(CommandRunsPresentation.title(finished: [run("1"), failed], runningCount: 1)
+            == "Ran 2 commands, 1 failed, 1 running")
+    }
+
     // MARK: Persistence
 
     @Test("Commands survive saving and reloading the session")

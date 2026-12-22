@@ -359,7 +359,7 @@ actor CodexBackendSession: BackendSession {
         )
     }
 
-    nonisolated private static func jsonString(_ value: CodexJSONValue) -> String {
+    nonisolated static func jsonString(_ value: CodexJSONValue) -> String {
         guard let data = try? JSONEncoder().encode(value),
               let string = String(data: data, encoding: .utf8) else {
             return "{}"

@@ -6,11 +6,23 @@ public struct ToolActivity: Identifiable, Sendable, Hashable {
     /// Runtime function name used for lightweight tool-specific presentation.
     public let toolName: String?
     public let summary: String
+    /// Command line of a tool that runs one. The chat shows it as a running
+    /// row, so the generic summary would only repeat it.
+    public let command: String?
+    public let startedAt: Date
 
-    public init(id: String, toolName: String? = nil, summary: String) {
+    public init(
+        id: String,
+        toolName: String? = nil,
+        summary: String,
+        command: String? = nil,
+        startedAt: Date = Date()
+    ) {
         self.id = id
         self.toolName = toolName
         self.summary = summary
+        self.command = command
+        self.startedAt = startedAt
     }
 
     /// Resolves the live affordance from the same catalog used by tool
