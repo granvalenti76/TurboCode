@@ -5,6 +5,7 @@ import SwiftUI
 
 struct InspectorPanelView: View {
     @Environment(ChatStore.self) private var chatStore
+    @State private var changesSelection = ChangesSelection()
 
     var body: some View {
         Group {
@@ -43,6 +44,10 @@ struct InspectorPanelView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        // Another chat or folder starts again from its own list of files.
+        .onChange(of: [chatStore.activeThreadId ?? "", chatStore.workspaceRoot]) {
+            changesSelection = ChangesSelection()
+        }
     }
 
     @ViewBuilder
@@ -68,7 +73,10 @@ struct InspectorPanelView: View {
                     : "The working tree is clean"
             )
         } else {
-            FileInspectorView(sections: chatStore.diffSections)
+            ChangesInspectorView(
+                sections: chatStore.diffSections,
+                selection: $changesSelection
+            )
         }
     }
 
@@ -1708,378 +1716,6 @@ private struct GitCommitInspectorView: View {
     }
 }
 
-// MARK: - File Inspector
-
-private enum DiffContextMode: String, CaseIterable, Identifiable {
-    case focused = "Focused"
-    case full = "Full"
-
-    var id: Self { self }
-}
-
-struct FileInspectorView: View {
-    let sections: [FileDiffSection]
-    private let gutterWidth: CGFloat
-    private let minimumContentWidth: CGFloat
-    private let syntaxTokensByLineID: [UUID: [InspectorSyntaxToken]]
-
-    @Environment(ChatStore.self) private var chatStore
-    @State private var collapsed: Set<String> = []
-    @State private var contextMode: DiffContextMode = .focused
-    @State private var editingLineID: UUID?
-    @State private var showsDiscardConfirmation = false
-
-    private var additions: Int { sections.reduce(0) { $0 + $1.added } }
-    private var deletions: Int { sections.reduce(0) { $0 + $1.removed } }
-
-    init(sections: [FileDiffSection]) {
-        self.sections = sections
-        // Measure the immutable Git snapshot once. Disclosure and collapse
-        // state should not rescan every source line during each animation.
-        let lines = sections.flatMap(\.diffLines)
-        let gutterWidth = InspectorDiffLayout.gutterWidth(for: lines)
-        self.gutterWidth = gutterWidth
-        minimumContentWidth = InspectorDiffLayout.minimumContentWidth(
-            for: lines,
-            gutterWidth: gutterWidth
-        )
-        syntaxTokensByLineID = sections.reduce(into: [:]) { result, section in
-            result.merge(
-                InspectorSyntaxHighlighter.tokens(
-                    for: section.diffLines,
-                    filePath: section.path
-                ),
-                uniquingKeysWith: { _, new in new }
-            )
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            headerBar
-            Divider()
-
-            GeometryReader { geometry in
-                let viewportWidth = geometry.size.width
-                let contentWidth = max(viewportWidth, minimumContentWidth)
-
-                ScrollView([.horizontal, .vertical]) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(sections) { section in
-                            DiffSectionView(
-                                section: section,
-                                isCollapsed: collapsed.contains(section.id),
-                                contextMode: contextMode,
-                                viewportWidth: viewportWidth,
-                                contentWidth: contentWidth,
-                                gutterWidth: gutterWidth,
-                                syntaxTokensByLineID: syntaxTokensByLineID,
-                                comments: chatStore.reviewComments,
-                                editingLineID: $editingLineID,
-                                onToggle: { toggle(section.id) },
-                                onSaveComment: saveComment,
-                                onRemoveComment: removeComment
-                            )
-
-                            if section.id != sections.last?.id {
-                                Divider()
-                                    .frame(width: contentWidth)
-                            }
-                        }
-                    }
-                    .frame(width: contentWidth, alignment: .leading)
-                }
-                .scrollIndicators(.visible)
-            }
-
-            if !chatStore.reviewComments.isEmpty {
-                Divider()
-                reviewBar
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .confirmationDialog(
-            "Discard all review comments?",
-            isPresented: $showsDiscardConfirmation
-        ) {
-            Button("Discard Comments", role: .destructive) {
-                editingLineID = nil
-                chatStore.discardReviewComments()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("These comments have not been sent to the model.")
-        }
-        .onChange(of: sections.flatMap(\.diffLines).map(\.id)) { _, visibleIDs in
-            guard let editingLineID, !visibleIDs.contains(editingLineID) else { return }
-            self.editingLineID = nil
-        }
-    }
-
-    private var headerBar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Changes")
-                    .font(.system(size: 15, weight: .semibold))
-
-                HStack(spacing: 7) {
-                    Text("\(sections.count) \(sections.count == 1 ? "file" : "files")")
-                        .foregroundStyle(.secondary)
-                    Text("+\(additions)")
-                        .foregroundStyle(.green)
-                    Text("-\(deletions)")
-                        .foregroundStyle(.red)
-                }
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-            }
-
-            Spacer(minLength: 8)
-
-            Menu {
-                Picker("Context", selection: $contextMode) {
-                    ForEach(DiffContextMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-            } label: {
-                Image(systemName: contextMode == .focused
-                      ? "line.3.horizontal.decrease"
-                      : "text.alignleft")
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Context: \(contextMode.rawValue)")
-
-            Button {
-                Task { await chatStore.reloadDiffs() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(.borderless)
-            .help("Refresh changes")
-
-            Button {
-                chatStore.closeRightPanel()
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless)
-            .help("Close inspector")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .frame(minHeight: 52)
-    }
-
-    private func toggle(_ id: String) {
-        withAnimation(.easeInOut(duration: 0.16)) {
-            if collapsed.contains(id) {
-                collapsed.remove(id)
-            } else {
-                collapsed.insert(id)
-            }
-        }
-    }
-
-    private var reviewBar: some View {
-        HStack(spacing: 10) {
-            Label(
-                "\(chatStore.reviewComments.count) \(chatStore.reviewComments.count == 1 ? "comment" : "comments")",
-                systemImage: "text.bubble"
-            )
-            .font(.system(size: 11.5, weight: .medium))
-
-            if chatStore.outdatedReviewCommentCount > 0 {
-                Menu {
-                    ForEach(chatStore.reviewComments.filter(\.isOutdated)) { comment in
-                        Button(role: .destructive) {
-                            chatStore.removeReviewComment(comment.id)
-                        } label: {
-                            Label(
-                                "Remove \(comment.anchor.filePath):\(comment.anchor.lineNumber)",
-                                systemImage: "trash"
-                            )
-                        }
-                    }
-                } label: {
-                    Label(
-                        "\(chatStore.outdatedReviewCommentCount) outdated",
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    .font(AppTypography.metadata)
-                    .foregroundStyle(.orange)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Refresh or remove outdated comments before sending")
-            }
-
-            Spacer(minLength: 8)
-
-            Button("Discard") {
-                showsDiscardConfirmation = true
-            }
-            .buttonStyle(.borderless)
-            .disabled(chatStore.busy)
-
-            Button("Send Review") {
-                editingLineID = nil
-                Task { await chatStore.sendReviewComments() }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(!chatStore.canSendReviewComments)
-            .help(reviewSendHelp)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(.bar)
-    }
-
-    private var reviewSendHelp: String {
-        if chatStore.outdatedReviewCommentCount > 0 {
-            return "Refresh or remove outdated comments before sending"
-        }
-        if chatStore.busy { return "Wait for the current response to finish" }
-        return "Send all review comments as one request"
-    }
-
-    private func saveComment(
-        id: UUID?,
-        anchor: ReviewLineAnchor,
-        body: String
-    ) {
-        _ = chatStore.upsertReviewComment(id: id, anchor: anchor, body: body)
-        editingLineID = nil
-    }
-
-    private func removeComment(_ id: UUID) {
-        chatStore.removeReviewComment(id)
-        editingLineID = nil
-    }
-}
-
-// MARK: - File Section
-
-struct DiffSectionView: View {
-    let section: FileDiffSection
-    let isCollapsed: Bool
-    fileprivate let contextMode: DiffContextMode
-    let viewportWidth: CGFloat
-    let contentWidth: CGFloat
-    let gutterWidth: CGFloat
-    let syntaxTokensByLineID: [UUID: [InspectorSyntaxToken]]
-    let comments: [ReviewComment]
-    @Binding var editingLineID: UUID?
-    let onToggle: () -> Void
-    let onSaveComment: (UUID?, ReviewLineAnchor, String) -> Void
-    let onRemoveComment: (UUID) -> Void
-    @State private var revealedContextIndices: Set<Int> = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: onToggle) {
-                sectionHeader
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if !isCollapsed, !section.diffLines.isEmpty {
-                DiffLinesView(
-                    rows: displayRows,
-                    allLines: section.diffLines,
-                    filePath: section.path,
-                    viewportWidth: viewportWidth,
-                    contentWidth: contentWidth,
-                    gutterWidth: gutterWidth,
-                    syntaxTokensByLineID: syntaxTokensByLineID,
-                    comments: comments,
-                    editingLineID: $editingLineID,
-                    onRevealOmitted: reveal,
-                    onSaveComment: onSaveComment,
-                    onRemoveComment: onRemoveComment
-                )
-            }
-        }
-        .frame(width: contentWidth, alignment: .leading)
-    }
-
-    private var sectionHeader: some View {
-        HStack(spacing: 8) {
-            Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 12)
-
-            Image(systemName: InspectorFilePresentation.symbolName(for: section.path))
-                .font(.system(size: 12))
-                .foregroundStyle(
-                    InspectorFilePresentation.supportsSyntaxHighlighting(section.path)
-                        ? Color.orange
-                        : Color(nsColor: .secondaryLabelColor)
-                )
-                .frame(width: 16)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(section.fileName)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.88))
-                    .lineLimit(1)
-
-                if section.path != section.fileName {
-                    Text(section.path)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-
-            Spacer(minLength: 6)
-
-            HStack(spacing: 6) {
-                if section.added > 0 {
-                    Text("+\(section.added)")
-                        .foregroundStyle(.green)
-                }
-                if section.removed > 0 {
-                    Text("-\(section.removed)")
-                        .foregroundStyle(.red)
-                }
-            }
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .frame(width: viewportWidth)
-        .frame(minHeight: 42)
-    }
-
-    private var displayRows: [InspectorDiffRow] {
-        switch contextMode {
-        case .full:
-            return section.diffLines.enumerated().map { index, line in
-                InspectorDiffRow(
-                    id: "line-\(index)-\(line.id)",
-                    content: .line(index: index, line: line)
-                )
-            }
-        case .focused:
-            return InspectorDiffRowBuilder.focusedRows(
-                section.diffLines,
-                contextRadius: 3,
-                revealedIndices: revealedContextIndices
-            )
-        }
-    }
-
-    private func reveal(_ range: ClosedRange<Int>) {
-        withAnimation(.easeInOut(duration: 0.16)) {
-            revealedContextIndices.formUnion(range)
-        }
-    }
-}
-
 // MARK: - Focused diff presentation
 
 /// Builds compact context groups independently from the view so revealing one
@@ -2146,12 +1782,13 @@ nonisolated struct InspectorDiffRow: Identifiable, Sendable {
 }
 
 struct DiffLinesView: View {
-    fileprivate let rows: [InspectorDiffRow]
+    let rows: [InspectorDiffRow]
     let allLines: [DiffLine]
     let filePath: String
     let viewportWidth: CGFloat
     let contentWidth: CGFloat
     let gutterWidth: CGFloat
+    let wrapsLines: Bool
     let syntaxTokensByLineID: [UUID: [InspectorSyntaxToken]]
     let comments: [ReviewComment]
     @Binding var editingLineID: UUID?
@@ -2189,6 +1826,7 @@ struct DiffLinesView: View {
                     line: line,
                     tokens: syntaxTokensByLineID[line.id] ?? [],
                     gutterWidth: gutterWidth,
+                    wrapsLines: wrapsLines,
                     hasComment: comment != nil,
                     isEditing: editingLineID == line.id,
                     onRequestComment: { editingLineID = line.id }
@@ -2216,6 +1854,7 @@ struct DiffLinesView: View {
                 line: line,
                 tokens: syntaxTokensByLineID[line.id] ?? [],
                 gutterWidth: gutterWidth,
+                wrapsLines: wrapsLines,
                 hasComment: false,
                 isEditing: false,
                 onRequestComment: nil
@@ -2273,6 +1912,8 @@ struct DiffLineView: View {
     let line: DiffLine
     let tokens: [InspectorSyntaxToken]
     let gutterWidth: CGFloat
+    /// Off, the line keeps its full width and the canvas scrolls sideways.
+    var wrapsLines = false
     let hasComment: Bool
     let isEditing: Bool
     let onRequestComment: (() -> Void)?
@@ -2280,7 +1921,9 @@ struct DiffLineView: View {
     @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 0) {
+        // A wrapped line is taller than one row: number, marker and first line
+        // of text stay aligned at the top, and the colors fill the height.
+        HStack(alignment: .top, spacing: 0) {
             ZStack(alignment: .trailing) {
                 Text(number(line.newLineNumber ?? line.oldLineNumber))
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -2312,23 +1955,26 @@ struct DiffLineView: View {
                 }
             }
             .frame(width: gutterWidth, height: 22)
-            .background(resolvedGutterBackground)
-
-            Rectangle()
-                .fill(stripeColor)
-                .frame(width: 2, height: 22)
 
             Text(prefix)
                 .foregroundStyle(prefixColor)
-                .frame(width: 18, alignment: .center)
+                .frame(width: 18, height: 22, alignment: .center)
+                .padding(.leading, 2)
 
             Text(attributedContent)
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize(horizontal: !wrapsLines, vertical: wrapsLines)
+                .padding(.vertical, 4)
                 .padding(.trailing, 12)
 
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+        .background(alignment: .leading) {
+            HStack(spacing: 0) {
+                resolvedGutterBackground.frame(width: gutterWidth)
+                stripeColor.frame(width: 2)
+            }
+        }
         .background(resolvedContentBackground)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
@@ -2534,8 +2180,8 @@ struct ReviewCommentEditor: View {
 }
 
 /// The inspector is deliberately denser than the document-modal review. One
-/// contextual line number and a measured content canvas keep narrow panes useful
-/// without wrapping or clipping long source lines.
+/// contextual line number keeps narrow panes useful; the measured canvas is for
+/// lines that are not wrapped, which scroll sideways instead of being clipped.
 enum InspectorDiffLayout {
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
     private static let markerWidth: CGFloat = 20

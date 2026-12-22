@@ -5,6 +5,8 @@ import SwiftUI
 /// not the workspace is a Git repository.
 struct EnvironmentSectionView: View {
     @Environment(ChatStore.self) private var chatStore
+    /// Open until the user closes it; the choice is kept across launches.
+    @AppStorage("inspector.environmentExpanded") private var isExpanded = true
     @State private var instructionsStatus = WorkspaceInstructionsStatus.missing
     @State private var presentedInstructions: WorkspaceInstructions?
 
@@ -33,21 +35,13 @@ struct EnvironmentSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if workspaceRoot.isEmpty {
-                row("folder", "No workspace")
-            } else {
-                workspaceRow
-                if chatStore.isGitRepository {
-                    branchRow
-                }
-                instructionsRow
+            if isExpanded {
+                rows
             }
-            connectorsRow
         }
         .font(.system(size: 12))
         .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
+        .padding(.vertical, 8)
         .task(id: RefreshKey(workspaceRoot: workspaceRoot, busy: chatStore.busy)) {
             instructionsStatus = .read(workspaceRoot: workspaceRoot)
         }
@@ -59,22 +53,63 @@ struct EnvironmentSectionView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("Environment")
-                .font(.system(size: 13, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: 8)
-
-            // Remote workspaces do not exist yet, so the location is fixed.
-            Label("Local", systemImage: "laptopcomputer")
-                .font(AppTypography.metadata)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.primary.opacity(0.05), in: Capsule())
+    @ViewBuilder
+    private var rows: some View {
+        if workspaceRoot.isEmpty {
+            row("folder", "No workspace")
+        } else {
+            workspaceRow
+            if chatStore.isGitRepository {
+                branchRow
+            }
+            instructionsRow
         }
-        .padding(.bottom, 8)
+        connectorsRow
+    }
+
+    private var header: some View {
+        button(help: isExpanded ? "Hide the environment" : "Show the environment") {
+            withAnimation(.easeInOut(duration: 0.16)) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Text("Environment")
+                    .font(.system(size: 13, weight: .semibold))
+
+                if !isExpanded {
+                    // A file the model never receives must not go unnoticed
+                    // because the section is closed.
+                    if case .unusable = instructionsStatus {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("AGENTS.md not loaded")
+                    }
+                    value(summary)
+                }
+
+                Spacer(minLength: 8)
+
+                if isExpanded {
+                    // Remote workspaces do not exist yet, so the location is fixed.
+                    Label("Local", systemImage: "laptopcomputer")
+                        .font(AppTypography.metadata)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.05), in: Capsule())
+                }
+                chevron
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .frame(minHeight: 28)
+        }
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+
+    private var summary: String {
+        var parts = ["Local"]
+        if chatStore.isGitRepository, !chatStore.currentBranch.isEmpty {
+            parts.append(chatStore.currentBranch)
+        }
+        return (parts + connectorNames).joined(separator: ", ")
     }
 
     private var workspaceRow: some View {

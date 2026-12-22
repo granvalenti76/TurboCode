@@ -16,7 +16,8 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
 
 - **Environment** in the inspector: the workspace and its path, the Git
   branch, `AGENTS.md`, and the session's connectors, Web Search included. It
-  is shown with or without Git, above the changes.
+  is shown with or without Git, above the changes. Click its title to reduce
+  it to one line; it stays the way you leave it.
 - **Instructions** opens the `AGENTS.md` the model receives. When there is
   none, **Create** puts a request to write it in the composer for you to send.
 - **Line comments in Review Changes**: annotate the lines of an applied edit,
@@ -26,6 +27,12 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
   it: tools, conversation, system prompt, and `AGENTS.md`. The total comes from
   the provider, the parts are estimates. **Compact Now** is there for the
   models that support `/compact`.
+- **Changes** in the inspector starts from the list of files and opens one
+  diff at a time. **This chat** lists the uncommitted files the chat edited
+  with the edit tools; **Uncommitted** lists them all, including those changed
+  by shell commands.
+- Diff lines wrap to the width of the inspector. Turn **Wrap Lines** off in
+  the diff options to scroll sideways instead.
 - The inspector is open by default in Coding chats, at a narrow width you can
   drag wider. Closing it keeps it closed until you reopen it or restart the
   app. The toolbar button is now **Show inspector**.
