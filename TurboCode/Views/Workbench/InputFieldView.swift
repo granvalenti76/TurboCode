@@ -996,12 +996,15 @@ struct InputFieldView: View {
     }
 }
 
-/// Compact, read-only usage summary for the composer footer.
+/// Compact usage summary for the composer footer. Context opens a popover with
+/// what fills it; the other metrics are read-only.
 ///
 /// The fallback keeps all metrics visible in narrow windows instead of
 /// shrinking them into unreadable labels or hiding provider gaps.
 private struct ComposerStatisticsView: View {
     let statistics: ComposerSessionStatistics?
+
+    @State private var showsContextBreakdown = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -1057,6 +1060,24 @@ private struct ComposerStatisticsView: View {
     }
 
     private var contextGroup: some View {
+        Button {
+            showsContextBreakdown.toggle()
+        } label: {
+            contextLabel
+        }
+        .buttonStyle(.plain)
+        .help(contextHelp)
+        .accessibilityLabel("Context")
+        .accessibilityValue(contextAccessibilityText)
+        .accessibilityHint("Shows what fills the context")
+        .popover(isPresented: $showsContextBreakdown, arrowEdge: .top) {
+            ContextBreakdownPopover(usage: statistics?.context) {
+                showsContextBreakdown = false
+            }
+        }
+    }
+
+    private var contextLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("Context")
                 .foregroundStyle(.secondary)
@@ -1083,10 +1104,7 @@ private struct ComposerStatisticsView: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .help(contextHelp)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Context")
-        .accessibilityValue(contextAccessibilityText)
+        .contentShape(Rectangle())
     }
 
     private func metricGroup(

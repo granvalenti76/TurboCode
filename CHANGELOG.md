@@ -22,6 +22,10 @@ repeats text, and llama-server reuses its prompt cache across new sessions.
 - **Line comments in Review Changes**: annotate the lines of an applied edit,
   removed ones included, and send the notes to the model with **Send
   Review**.
+- **Context breakdown**: click **Context** in the composer to see what fills
+  it: tools, conversation, system prompt, and `AGENTS.md`. The total comes from
+  the provider, the parts are estimates. **Compact Now** is there for the
+  models that support `/compact`.
 - The inspector is open by default in Coding chats, at a narrow width you can
   drag wider. Closing it keeps it closed until you reopen it or restart the
   app. The toolbar button is now **Show inspector**.
