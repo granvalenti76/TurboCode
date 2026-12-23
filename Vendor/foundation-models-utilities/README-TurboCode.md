@@ -13,8 +13,9 @@ only that obsolete case from `ChatCompletionsLanguageModel`; the
 TurboCode also encodes chat-completions request bodies with recursively sorted
 JSON object keys. Dynamic profiles may reconstruct equivalent tool schemas
 between turns, and canonical bytes prevent that implementation detail from
-invalidating provider-side prefix caches such as llama.cpp's KV cache. This
-does not change the JSON request semantics or the order of tool arrays.
+invalidating provider-side prefix caches such as llama.cpp's KV cache. The
+`tools` array is sorted by function name for the same reason. Neither changes
+the JSON request semantics; message and tool-call order is left untouched.
 
 Streamed tool-call deltas latch the call `id` and function `name` per index.
 Some OpenAI-compatible servers repeat both in every delta; upstream

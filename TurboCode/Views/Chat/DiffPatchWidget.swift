@@ -3,6 +3,8 @@ import SwiftUI
 struct DiffPatchWidget: View {
     let blockID: String
     let patch: DiffPatchBlock
+    /// Commands of the same turn, shown in this card by its receipt.
+    var commands: [CommandRun] = []
 
     @Environment(ChatStore.self) private var chatStore
     @State private var showsAllFiles = false
@@ -46,6 +48,11 @@ struct DiffPatchWidget: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+            }
+
+            if !commands.isEmpty {
+                Divider()
+                CommandRunsView(runs: commands, startsExpanded: true)
             }
         }
         .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

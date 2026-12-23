@@ -109,7 +109,45 @@ struct RemotePromptWireTests {
         #expect(output["content"] as? String == "README.md")
     }
 
+    /// llama-server reuses its KV cache only for an identical token prefix,
+    /// and chat templates render the tool schemas near the start of it.
+    @Test("Equivalent sessions send their tools in the same order")
+    func toolOrderIsStableAcrossSessions() async throws {
+        let names = ["zeta", "bash", "read_file", "alpha", "git", "edit_file", "load_skill", "task_list"]
+        let first = try await wireToolOrder(registering: names)
+        let second = try await wireToolOrder(registering: names)
+        let reversed = try await wireToolOrder(registering: names.reversed())
+
+        #expect(first == names.sorted())
+        #expect(second == first)
+        #expect(reversed == first)
+    }
+
     private static let userPrompt = "WIRE_USER_PROMPT"
+
+    private func wireToolOrder(registering names: [String]) async throws -> [String] {
+        PromptWireURLProtocol.reset()
+        defer { PromptWireURLProtocol.reset() }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PromptWireURLProtocol.self]
+        let model = ChatCompletionsLanguageModel(
+            name: "wire-model",
+            url: URL(string: "https://wire.invalid")!,
+            supportsGuidedGeneration: false,
+            urlSessionConfiguration: configuration
+        )
+        let session = LanguageModelSession(
+            model: model,
+            tools: names.map { WireOrderTool(name: $0) }
+        )
+        _ = try await session.respond(to: Self.userPrompt)
+
+        let data = try #require(PromptWireURLProtocol.capturedRequest()?.body)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let tools = try #require(body["tools"] as? [[String: Any]])
+        return tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+    }
 
     private func captureRequest(
         safariEnabled: Bool,
@@ -209,6 +247,20 @@ struct RemotePromptWireTests {
         }
         let content = message["content"] as? [[String: Any]] ?? []
         return content.compactMap { $0["text"] as? String }
+    }
+}
+
+@Generable
+struct WireOrderArguments {
+    var text: String
+}
+
+private struct WireOrderTool: Tool {
+    let name: String
+    var description: String { "Test tool." }
+
+    func call(arguments: WireOrderArguments) async throws -> String {
+        arguments.text
     }
 }
 

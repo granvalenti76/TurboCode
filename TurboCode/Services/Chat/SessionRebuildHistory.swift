@@ -442,7 +442,7 @@ nonisolated enum SessionRebuildHistory {
                 return .response(Transcript.Response(assetIDs: [], segments: [segment]))
             case .reasoning, .tool, .approval, .review, .compaction,
                     .diffPatch, .gitCommit, .gitStatus, .workspaceListing,
-                    .pluginWidget, .editorialPublication, .taskList:
+                    .pluginWidget, .editorialPublication, .taskList, .commandRuns:
                 return nil
             }
         }

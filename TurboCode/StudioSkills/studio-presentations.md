@@ -101,10 +101,10 @@ show(0);
 
 ```
 chromium --headless --no-pdf-header-footer \
-  --print-to-pdf=/out/deck.pdf file:///home/cowork/sessions/ID/deck.html
+  --print-to-pdf=/out/deck.pdf "file://$PWD/deck.html"
 ```
 
-Use the real session path. Put both the HTML deck and the PDF in /out, with any image files the deck needs.
+Run it from the folder that holds the HTML. Put both the HTML deck and the PDF in /out, with any image files the deck needs.
 
 ## Check before you finish
 

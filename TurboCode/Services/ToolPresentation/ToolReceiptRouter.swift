@@ -28,7 +28,7 @@ nonisolated enum ToolReceiptRouter {
             let receipt: ToolReceipt? = if let token = commandOutput.receiptToken {
                 await registry.take(token)
             } else {
-                nil
+                commandRun(for: call, text: commandOutput.text)
             }
             return ToolOutputResolution(
                 text: commandOutput.text,
@@ -36,15 +36,25 @@ nonisolated enum ToolReceiptRouter {
             )
         }
 
+        let text = rawText(from: output)
         return ToolOutputResolution(
-            text: rawText(from: output),
+            text: text,
             receipt: receipt(
                 for: call,
                 output: output,
                 workspaceName: workspaceName,
                 capturedAt: capturedAt
-            )
+            ) ?? commandRun(for: call, text: text)
         )
+    }
+
+    private static func commandRun(for call: Transcript.ToolCall, text: String) -> ToolReceipt? {
+        CommandRunReader.read(
+            id: call.id,
+            toolName: call.toolName,
+            argumentsJSON: call.arguments.jsonString,
+            output: text
+        ).map(ToolReceipt.commandRun)
     }
 
     static func receipt(

@@ -9,6 +9,8 @@ struct WorkbenchSplitView: View {
 
     private let sidebarWidth: Double = 268
     private let mainMinWidth: Double = 520
+    /// Width shared by the chat and the inspector, to keep the chat usable.
+    @State private var detailWidth: CGFloat = .infinity
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -19,11 +21,12 @@ struct WorkbenchSplitView: View {
                     max: sidebarWidth
                 )
         } detail: {
-            // HSplitView provides the native macOS divider and resizing
-            // behavior without the constraint-looping SwiftUI inspector path.
-            // Keeping both panes in one SwiftUI hierarchy also preserves every
-            // environment value and avoids a custom NSHostingController bridge.
-            HSplitView {
+            // A plain stack with its own resize handle: `HSplitView` ignores
+            // the ideal width and opens the inspector at about half the space.
+            // Keeping both panes in one SwiftUI hierarchy preserves every
+            // environment value and avoids the constraint-looping SwiftUI
+            // inspector path.
+            HStack(spacing: 0) {
                 workbenchCanvas
                     .frame(minWidth: mainMinWidth, maxWidth: .infinity)
                     .layoutPriority(1)
@@ -38,14 +41,23 @@ struct WorkbenchSplitView: View {
                     }
 
                 if chatStore.rightPanelVisible {
-                    InspectorPanelView()
-                        .frame(
-                            minWidth: 360,
-                            idealWidth: 520,
-                            maxWidth: 720,
-                            maxHeight: .infinity
+                    let width = InspectorWidth.clamped(
+                        chatStore.rightSidebarWidth,
+                        available: detailWidth - mainMinWidth
+                    )
+                    InspectorResizeHandle(currentWidth: width) { proposed in
+                        chatStore.rightSidebarWidth = InspectorWidth.clamped(
+                            proposed,
+                            available: detailWidth - mainMinWidth
                         )
+                    }
+                    InspectorPanelView()
+                        .frame(width: width)
+                        .frame(maxHeight: .infinity)
                 }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                detailWidth = $0
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -97,7 +109,10 @@ struct WorkbenchSplitView: View {
         // Keep this sheet on the stable workbench root. A receipt row lives in
         // a LazyVStack and may be rebuilt while a response or session changes.
         .sheet(item: diffPatchReviewBinding) { presentation in
-            DiffPatchReviewSheet(patch: presentation.patch)
+            DiffPatchReviewSheet(
+                patch: presentation.patch,
+                commentReceiptID: presentation.id
+            )
         }
         // Cowork deliverables reach the Mac only through this review.
         .sheet(item: Binding(
@@ -249,20 +264,20 @@ struct WorkbenchSplitView: View {
                 }
 
                 Toggle(isOn: Binding(
-                    get: { chatStore.rightPanelMode == .changes },
+                    get: { chatStore.presentedInspectorMode == .changes },
                     set: { isPresented in
-                        if isPresented != (chatStore.rightPanelMode == .changes) {
+                        if isPresented != (chatStore.presentedInspectorMode == .changes) {
                             chatStore.toggleRightPanel(.changes)
                         }
                     }
                 )) {
-                    Label("Changes", systemImage: "sidebar.right")
+                    Label("Inspector", systemImage: "sidebar.right")
                 }
                 .toggleStyle(.button)
                 .labelStyle(.iconOnly)
-                .help(chatStore.rightPanelMode == .changes
-                    ? "Hide changes"
-                    : "Show changes")
+                .help(chatStore.presentedInspectorMode == .changes
+                    ? "Hide inspector"
+                    : "Show inspector")
             }
         }
         // The workbench is the reusable UI composition boundary used by the
@@ -374,5 +389,53 @@ private struct CustomProfilesSheet: View {
             minHeight: 640,
             idealHeight: 760
         )
+    }
+}
+
+/// Limits of the inspector. It opens at the minimum and the user widens it.
+nonisolated enum InspectorWidth {
+    static let minimum: CGFloat = 300
+    static let maximum: CGFloat = 720
+
+    /// `available` is what the chat can give up; the minimum wins when the
+    /// window is too narrow for both.
+    static func clamped(_ width: CGFloat, available: CGFloat) -> CGFloat {
+        max(minimum, min(width, maximum, available))
+    }
+}
+
+/// The divider before the inspector, draggable like a split view's.
+private struct InspectorResizeHandle: View {
+    let currentWidth: CGFloat
+    let onResize: (CGFloat) -> Void
+
+    @State private var startWidth: CGFloat?
+
+    var body: some View {
+        Divider()
+            .ignoresSafeArea(edges: .top)
+            // Wider than the hairline, so it can be grabbed.
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .pointerStyle(.columnResize)
+                    .gesture(
+                        // Global space: the handle itself moves while dragged.
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { drag in
+                                let start = startWidth ?? currentWidth
+                                startWidth = start
+                                onResize(start - drag.translation.width)
+                            }
+                            .onEnded { _ in startWidth = nil }
+                    )
+            }
+            .zIndex(1)
+            .accessibilityElement()
+            .accessibilityLabel("Inspector width")
+            .accessibilityAdjustableAction { direction in
+                onResize(currentWidth + (direction == .increment ? 40 : -40))
+            }
     }
 }

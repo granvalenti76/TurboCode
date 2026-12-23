@@ -89,6 +89,7 @@
 		B00000000000000000000054 /* TurboCode/Services/ToolPresentation/NativeToolEchoFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000054 /* TurboCode/Services/ToolPresentation/NativeToolEchoFilter.swift */; };
 		B00000000000000000000055 /* TurboCode/Services/ToolPresentation/ToolCommandOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000055 /* TurboCode/Services/ToolPresentation/ToolCommandOutput.swift */; };
 		B00000000000000000000056 /* TurboCode/Services/ToolPresentation/ToolReceiptRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000056 /* TurboCode/Services/ToolPresentation/ToolReceiptRouter.swift */; };
+		B00000000000000000000102 /* TurboCode/Services/ToolPresentation/CommandRunReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000102 /* TurboCode/Services/ToolPresentation/CommandRunReader.swift */; };
 		B00000000000000000000057 /* TurboCode/Services/ToolPresentation/WorkspaceListingFollowUpContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000057 /* TurboCode/Services/ToolPresentation/WorkspaceListingFollowUpContext.swift */; };
 		B00000000000000000000058 /* TurboCode/Services/Workspace/BashProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000058 /* TurboCode/Services/Workspace/BashProcessRunner.swift */; };
 		B00000000000000000000059 /* TurboCode/Services/Workspace/BashSandboxViolationMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000059 /* TurboCode/Services/Workspace/BashSandboxViolationMonitor.swift */; };
@@ -289,6 +290,7 @@
 		A00000000000000000000054 /* TurboCode/Services/ToolPresentation/NativeToolEchoFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/ToolPresentation/NativeToolEchoFilter.swift; sourceTree = "<group>"; };
 		A00000000000000000000055 /* TurboCode/Services/ToolPresentation/ToolCommandOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/ToolPresentation/ToolCommandOutput.swift; sourceTree = "<group>"; };
 		A00000000000000000000056 /* TurboCode/Services/ToolPresentation/ToolReceiptRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/ToolPresentation/ToolReceiptRouter.swift; sourceTree = "<group>"; };
+		A00000000000000000000102 /* TurboCode/Services/ToolPresentation/CommandRunReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/ToolPresentation/CommandRunReader.swift; sourceTree = "<group>"; };
 		A00000000000000000000057 /* TurboCode/Services/ToolPresentation/WorkspaceListingFollowUpContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/ToolPresentation/WorkspaceListingFollowUpContext.swift; sourceTree = "<group>"; };
 		A00000000000000000000058 /* TurboCode/Services/Workspace/BashProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/Workspace/BashProcessRunner.swift; sourceTree = "<group>"; };
 		A00000000000000000000059 /* TurboCode/Services/Workspace/BashSandboxViolationMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurboCode/Services/Workspace/BashSandboxViolationMonitor.swift; sourceTree = "<group>"; };
@@ -545,6 +547,7 @@
 				A00000000000000000000054 /* TurboCode/Services/ToolPresentation/NativeToolEchoFilter.swift */,
 				A00000000000000000000055 /* TurboCode/Services/ToolPresentation/ToolCommandOutput.swift */,
 				A00000000000000000000056 /* TurboCode/Services/ToolPresentation/ToolReceiptRouter.swift */,
+				A00000000000000000000102 /* TurboCode/Services/ToolPresentation/CommandRunReader.swift */,
 				A00000000000000000000057 /* TurboCode/Services/ToolPresentation/WorkspaceListingFollowUpContext.swift */,
 				A00000000000000000000058 /* TurboCode/Services/Workspace/BashProcessRunner.swift */,
 				A00000000000000000000059 /* TurboCode/Services/Workspace/BashSandboxViolationMonitor.swift */,
@@ -869,6 +872,7 @@
 				B00000000000000000000054 /* TurboCode/Services/ToolPresentation/NativeToolEchoFilter.swift in Sources */,
 				B00000000000000000000055 /* TurboCode/Services/ToolPresentation/ToolCommandOutput.swift in Sources */,
 				B00000000000000000000056 /* TurboCode/Services/ToolPresentation/ToolReceiptRouter.swift in Sources */,
+				B00000000000000000000102 /* TurboCode/Services/ToolPresentation/CommandRunReader.swift in Sources */,
 				B00000000000000000000057 /* TurboCode/Services/ToolPresentation/WorkspaceListingFollowUpContext.swift in Sources */,
 				B00000000000000000000058 /* TurboCode/Services/Workspace/BashProcessRunner.swift in Sources */,
 				B00000000000000000000059 /* TurboCode/Services/Workspace/BashSandboxViolationMonitor.swift in Sources */,
@@ -1118,7 +1122,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.68;
+				MARKETING_VERSION = 0.69;
 				PRODUCT_BUNDLE_IDENTIFIER = "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:identifier)";
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = art.granvalenti.turbocode;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1176,7 +1180,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.68;
+				MARKETING_VERSION = 0.69;
 				PRODUCT_BUNDLE_IDENTIFIER = "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:identifier)";
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = art.granvalenti.turbocode;
 				PRODUCT_NAME = "$(TARGET_NAME)";

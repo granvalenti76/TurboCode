@@ -10,6 +10,7 @@ nonisolated enum CodexReasoningEffort: String, CaseIterable, Codable, Sendable {
     case xhigh
     case max
     case ultra
+    case persistent
 
     var displayName: String {
         switch self {
@@ -19,6 +20,7 @@ nonisolated enum CodexReasoningEffort: String, CaseIterable, Codable, Sendable {
         case .xhigh: "Extra High"
         case .max: "Max"
         case .ultra: "Ultra"
+        case .persistent: "Persistent"
         }
     }
 }
@@ -1010,8 +1012,49 @@ private nonisolated enum CodexLoginCompletion: Sendable {
     }
 }
 
-nonisolated struct CodexModelListResult: Codable {
+nonisolated struct CodexModelListResult: Decodable {
     let data: [CodexModelDescriptor]
+
+    // A new effort on one model must not make the entire catalog unreadable.
+    // Keep strict decoding for the rest of the response.
+    private struct Catalog: Decodable {
+        let data: [Model]
+    }
+
+    private struct Model: Decodable {
+        let id: String
+        let model: String
+        let displayName: String
+        let description: String
+        let supportedReasoningEfforts: [Option]
+        let defaultReasoningEffort: String
+    }
+
+    private struct Option: Decodable {
+        let reasoningEffort: String
+        let description: String
+    }
+
+    init(from decoder: Decoder) throws {
+        data = try Catalog(from: decoder).data.compactMap { model in
+            let options = model.supportedReasoningEfforts.compactMap { option in
+                CodexReasoningEffort(rawValue: option.reasoningEffort).map {
+                    CodexReasoningOption(reasoningEffort: $0, description: option.description)
+                }
+            }
+            guard let effort = CodexReasoningEffort(rawValue: model.defaultReasoningEffort)
+                ?? options.first?.reasoningEffort else { return nil }
+
+            return CodexModelDescriptor(
+                id: model.id,
+                model: model.model,
+                displayName: model.displayName,
+                description: model.description,
+                supportedReasoningEfforts: options,
+                defaultReasoningEffort: effort
+            )
+        }
+    }
 }
 
 private nonisolated struct CodexRPCError: Codable {

@@ -25,6 +25,11 @@ struct MessageTimelineView: View {
     @State private var toolActivityStartedAt: Date?
     @State private var toolActivityIsComplete = false
     @State private var toolActivityDismissalGeneration = UUID()
+    /// Turn, or part of the live reply, that crosses the top edge.
+    @State private var topEdge = TopEdgeTracker()
+
+    /// The live reply is drawn outside the turns, under these identifiers.
+    private static let liveItemIDs = ["live-reasoning", "live-assistant"]
 
     var body: some View {
         ScrollView {
@@ -37,9 +42,18 @@ struct MessageTimelineView: View {
 
                 // Group blocks into turns
                 let turns = groupBlocks(chatStore.blocks)
+                // Studio files stay in the VM, so there is nothing to commit.
+                let commitTurnID = chatStore.busy || chatStore.activeDomain == .cowork
+                    ? nil
+                    : turns.last { TurnReceipt(blocks: $0.blocks) != nil }?.id
 
                 ForEach(turns) { turn in
-                    TurnView(turn: turn)
+                    TurnView(
+                        turn: turn,
+                        isRunning: chatStore.busy && turn.id == turns.last?.id,
+                        offersCommit: turn.id == commitTurnID,
+                        topEdge: topEdge
+                    )
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
                 }
@@ -49,6 +63,7 @@ struct MessageTimelineView: View {
                     LiveReasoningBlock(text: chatStore.liveReasoning)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
+                        .modifier(TopEdgeReader(id: "live-reasoning", tracker: topEdge))
                         .id("live-reasoning")
                 }
 
@@ -57,10 +72,13 @@ struct MessageTimelineView: View {
                     LiveAssistantBlock(text: chatStore.liveAssistant)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
+                        .modifier(TopEdgeReader(id: "live-assistant", tracker: topEdge))
                         .id("live-assistant")
                 }
 
-                if chatStore.busy || retainedToolActivity != nil {
+                // A running command has its own row, with the same news.
+                if chatStore.activeToolActivity?.command == nil,
+                   chatStore.busy || retainedToolActivity != nil {
                     modelActivityIndicator
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
@@ -79,7 +97,9 @@ struct MessageTimelineView: View {
         }
         .scrollPosition($scrollPosition, anchor: .bottom)
         .scrollContentBackground(.hidden)
+        .coordinateSpace(.named(TopEdgeReader.coordinateSpace))
         .overlay(alignment: .top) { TimelineTopFade() }
+        .overlay(alignment: .top) { pinnedRequestBar }
         .onScrollGeometryChange(
             for: TimelineScrollSnapshot.self,
             of: TimelineScrollSnapshot.init
@@ -93,6 +113,13 @@ struct MessageTimelineView: View {
         }
         .onScrollPhaseChange { _, newPhase in
             scrollFollowState.updateScrollPhase(newPhase)
+        }
+        .onChange(of: chatStore.busy) { _, busy in
+            // A command can change or commit files without telling the app. The
+            // diffs would keep offering to commit what is already committed.
+            guard !busy, groupBlocks(chatStore.blocks).last?.blocks
+                .contains(where: { $0.commandRuns != nil }) == true else { return }
+            Task { await chatStore.reloadDiffs() }
         }
         .task(id: chatStore.activeThreadId) {
             // A restored thread may replace blocks without changing their
@@ -109,6 +136,35 @@ struct MessageTimelineView: View {
         }
         .onDisappear {
             toolActivityDismissalGeneration = UUID()
+        }
+    }
+
+    /// Same width and margins as the messages it covers.
+    private var pinnedRequestBar: some View {
+        let request = topEdge.topItemID.flatMap { id in
+            PinnedRequest(
+                turnID: Self.liveItemIDs.contains(id) ? nil : id,
+                blocks: chatStore.blocks
+            )
+        }
+        return ZStack {
+            if let request {
+                PinnedRequestBar(request: request) { showRequest(request.id) }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: request?.id)
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+        .frame(maxWidth: CGFloat(settings.maxChatWidth))
+    }
+
+    /// Going back to the request is a choice to leave the live edge, or the
+    /// next streamed words would pull the chat down again.
+    private func showRequest(_ id: String) {
+        scrollFollowState.leaveLiveEdge()
+        withAnimation(.easeInOut(duration: 0.25)) {
+            scrollPosition.scrollTo(id: id, anchor: .top)
         }
     }
 
@@ -141,7 +197,8 @@ struct MessageTimelineView: View {
         }
     }
 
-    private func updateToolActivityPresentation(for activity: ToolActivity?) {
+    private func updateToolActivityPresentation(for current: ToolActivity?) {
+        let activity = current?.command == nil ? current : nil
         toolActivityDismissalGeneration = UUID()
 
         if let activity {
@@ -266,6 +323,11 @@ nonisolated struct TimelineScrollFollowState: Equatable {
             // Programmatic movement must never disable live following.
             break
         }
+    }
+
+    /// The user asked to see an earlier message.
+    mutating func leaveLiveEdge() {
+        followsLatestMessage = false
     }
 
     mutating func resetForConversation() {
@@ -446,12 +508,47 @@ private struct TimelineTopFade: View {
 
 struct TurnView: View {
     let turn: Turn
+    /// While the turn runs, edits stay where they happen, with their approval
+    /// controls. Once it ends they move under the answer, with the commands.
+    var isRunning = false
+    /// Off by default: the read-only preview has no composer to fill.
+    var offersCommit = false
+    /// Set by the timeline to pin the request; the preview does not.
+    var topEdge: TopEdgeTracker?
+
+    private var request: ChatBlock? {
+        turn.blocks.first.flatMap { $0.kind == .user ? $0 : nil }
+    }
+
+    /// Everything after the request.
+    private var replyBlocks: [ChatBlock] {
+        turn.blocks.dropFirst(request == nil ? 0 : 1)
+            .filter { isRunning || !TurnReceipt.contains($0) }
+    }
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(turn.blocks) { block in
-                ChatBlockView(block: block)
+            if let request {
+                ChatBlockView(block: request)
             }
+            // Measured without the request, so the bar replaces the message
+            // only once its last line has left the screen.
+            VStack(spacing: 8) {
+                ForEach(replyBlocks) { block in
+                    ChatBlockView(block: block)
+                }
+                if isRunning {
+                    LiveCommandRunsView(runs: turn.blocks.flatMap { $0.commandRuns ?? [] })
+                }
+                if !isRunning, let receipt = TurnReceipt(blocks: turn.blocks) {
+                    TurnReceiptView(receipt: receipt)
+                    if offersCommit {
+                        CommitRequestBar()
+                    }
+                }
+            }
+            .modifier(TopEdgeReader(id: turn.id, tracker: topEdge))
+            .environment(\.isTurnRunning, isRunning)
         }
     }
 }

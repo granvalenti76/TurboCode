@@ -743,7 +743,6 @@ nonisolated enum ModelSessionFactory {
                 workspaceInstructions: nil,
                 reasoningEffort: promptReasoningEffort(for: configuration, backend: configuration.backend),
                 cowork: CoworkPromptFacts(
-                    sessionDirectory: cowork.sessionDirectory,
                     sharesInputFolder: cowork.configuration.inputFolder != nil
                 ),
                 promptDocument: configuration.systemPrompts.studio,

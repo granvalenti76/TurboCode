@@ -439,6 +439,7 @@ private extension ChatBlock {
         )
         steeringDelivery = stored.steeringDelivery
         taskList = stored.taskList
+        commandRuns = stored.commandRuns
     }
 }
 
@@ -461,6 +462,7 @@ private extension StoredBlock {
         )
         stored.steeringDelivery = block.steeringDelivery
         stored.taskList = block.taskList
+        stored.commandRuns = block.commandRuns
         self = stored
     }
 }

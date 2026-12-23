@@ -102,8 +102,18 @@ extension ChatStore {
         workbenchStore.rightPanelMode
     }
 
+    /// The inspector actually on screen: an explicit selection, or else the
+    /// Environment and changes view that a Coding chat shows by default.
+    public var presentedInspectorMode: RightPanelMode? {
+        if let rightPanelMode { return rightPanelMode }
+        let showsByDefault = !workbenchStore.inspectorDismissed
+            && route == .chat
+            && activeDomain != .cowork
+        return showsByDefault ? .changes : nil
+    }
+
     public var rightPanelVisible: Bool {
-        workbenchStore.rightPanelVisible
+        presentedInspectorMode != nil
     }
 
     public var rightSidebarWidth: CGFloat {
@@ -367,6 +377,30 @@ extension ChatStore {
             && !comments.contains(where: \.isOutdated)
             && !busy
             && activeProfileCanSend
+    }
+
+    func appliedEditReviewComments(receiptID: String) -> [ReviewComment] {
+        reviewDraftStore.comments.filter {
+            $0.anchor.origin == .appliedEdit
+                && $0.anchor.receiptID == receiptID
+        }
+    }
+
+    /// A receipt stays readable after the Mac workspace changes, but its
+    /// comments must not be sent against a different folder. Conversations
+    /// without a folder, such as some Studio sessions, have nothing to match.
+    func canSendAppliedEditReviewComments(receiptID: String) -> Bool {
+        let conversationRoot = activeThreadId
+            .flatMap { conversationStore.conversation(id: $0)?.workspace } ?? ""
+        return !appliedEditReviewComments(receiptID: receiptID).isEmpty
+            && !busy
+            && activeProfileCanSend
+            && (conversationRoot.isEmpty || canUseLiveWorkspaceListing())
+    }
+
+    func discardAppliedEditReviewComments(receiptID: String) {
+        let comments = appliedEditReviewComments(receiptID: receiptID)
+        reviewDraftStore.discard(ids: Set(comments.map(\.id)))
     }
 
     func reconcileWorkspaceFileReview(

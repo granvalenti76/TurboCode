@@ -5,6 +5,87 @@ All notable changes to TurboCode are documented in this file.
 The project follows Semantic Versioning while its public API and persisted
 formats continue to evolve before 1.0.
 
+## [0.69] - 2026-12-24
+
+TurboCode 0.69 is about seeing what the model did. Commands appear in the
+chat while they run, and each turn ends with a receipt of the files it edited
+and the commands it ran. The inspector shows the session's environment and
+starts from the list of changed files, and applied edits can be commented line
+by line. The composer shows what fills the context.
+
+### Features
+
+In the chat:
+
+- **Turn receipt** under the answer: the files the turn edited, with Undo and
+  Review, and the commands it ran with exit code and duration. It covers Bash,
+  Swift Package Manager, and Xcode builds and tests. It comes from the tools
+  rather than from the answer, and is saved with the chat. Chats from earlier
+  versions show only their edits.
+- **Commands appear while they run**, with the time elapsed, and take their
+  result as they finish. They replace the generic "Running command" line.
+- **Your request stays in view**: when the message has scrolled off, a bar at
+  the top of the chat shows it, with the progress of its task list. Click it
+  to go back to the message.
+- **Commit…** under the latest receipt prepares a commit request in the
+  composer, for the files this chat edited or for all uncommitted ones. You
+  read it and send it; the button goes away once the files are committed.
+- **Line comments in Review Changes**: annotate the lines of an applied edit,
+  removed ones included, and send the notes to the model with **Send
+  Review**.
+
+In the inspector:
+
+- **Environment**: the workspace and its path, the Git branch, `AGENTS.md`,
+  and the session's connectors, Web Search included. It is shown with or
+  without Git, above the changes. Click its title to reduce it to one line; it
+  stays the way you leave it.
+- **Instructions** opens the `AGENTS.md` the model receives. When there is
+  none, **Create** puts a request to write it in the composer for you to send.
+- **Changes** starts from the list of files and opens one diff at a time.
+  **This chat** lists the uncommitted files the chat edited with the edit
+  tools; **Uncommitted** lists them all, including those changed by shell
+  commands.
+- Diff lines wrap to the width of the inspector. Turn **Wrap Lines** off in
+  the diff options to scroll sideways instead.
+- The inspector is open by default in Coding chats, at a narrow width you can
+  drag wider. Closing it keeps it closed until you reopen it or restart the
+  app. The toolbar button is now **Show inspector**.
+
+In the composer:
+
+- **Context breakdown**: click **Context** to see what fills it: tools,
+  conversation, system prompt, and `AGENTS.md`. The total comes from the
+  provider, the parts are estimates. **Compact Now** is there for the models
+  that support `/compact`.
+- **Persistent** reasoning effort for the Codex models that offer it.
+
+### Fixes
+
+- Codex connects again when its model list contains a reasoning effort that
+  TurboCode does not know. The unknown effort is left out; before, it made the
+  whole list unreadable. A model with no known effort is not listed.
+- A request prepared in the composer, such as **Create** for `AGENTS.md`, is no
+  longer selected as a whole: the next key adds to it instead of erasing it.
+- A task list left with a step in progress no longer pulses after the turn has
+  ended. It kept redrawing the window and used the CPU with the app idle.
+- An answer steered between two tool calls stays below your message, and the
+  text written before it is kept.
+- Two steering messages in one Codex turn no longer repeat earlier text, and
+  a delivered message is shown once.
+- Saving while an answer streams, for instance by opening the transcript, no
+  longer records a second, partial copy of it.
+- A folder without Git no longer shows "Changes unavailable" in the
+  inspector.
+- New sessions with the same configuration keep the same prompt prefix, so
+  llama-server no longer recomputes it for each one.
+
+### Interventions
+
+- The Studio prompt no longer names the session directory, and the PDF
+  commands in the documents and presentations skills use `$PWD`.
+- Chat-completions requests send tools sorted by name.
+
 ## [0.68] - 2026-12-18
 
 TurboCode 0.68 adds Anthropic as a hosted provider. Claude models run

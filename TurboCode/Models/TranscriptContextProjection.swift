@@ -368,6 +368,7 @@ nonisolated enum TranscriptContextProjector {
         case .pluginWidget: (.toolOutput, "Plugin result")
         case .editorialPublication: (.toolOutput, "Published document")
         case .taskList: (.toolOutput, "Task list")
+        case .commandRuns: (.toolOutput, "Commands run")
         }
     }
 }

@@ -503,6 +503,12 @@ final class BackgroundDelegationCoordinator {
         return block
     }
 
+    private nonisolated static func commandRunBlock(_ run: CommandRun) -> ChatBlock {
+        var block = ChatBlock(id: "command-run-\(run.id)", kind: .commandRuns, text: "")
+        block.commandRuns = [run]
+        return block
+    }
+
     /// Converts immutable receipts into the same durable blocks used by live
     /// presentation. Repository-only invalidations intentionally have no row;
     /// the workspace is refreshed when its conversation becomes active.
@@ -546,6 +552,8 @@ final class BackgroundDelegationCoordinator {
                 nil
             case .taskList(let list):
                 Self.taskListBlock(list, isFinal: finalTaskLists[list.id] == offset)
+            case .commandRun(let run):
+                Self.commandRunBlock(run)
             }
         }
     }

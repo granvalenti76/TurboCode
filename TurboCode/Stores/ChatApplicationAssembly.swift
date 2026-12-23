@@ -37,11 +37,14 @@ final class ChatApplicationAssembly {
     let editorialDeskAssembly: EditorialDeskAssembly
     let reviewCoordinator: ReviewCoordinator
 
+    /// `llmSessionFactory` replaces the live provider adapters in tests, so
+    /// complete turns run through this graph without a server or Codex.
     init(
         conversationRepository: any ConversationRepository,
         gitService: any GitRepositoryServicing,
         diffPatchService: any DiffPatchApplying,
-        workspaceDefaults: UserDefaults
+        workspaceDefaults: UserDefaults,
+        llmSessionFactory: (any LLMBackendSessionBuilding)? = nil
     ) {
         let toolInteractions = ToolInteractionStore()
         let agentActivity = AgentActivityStore()
@@ -64,7 +67,7 @@ final class ChatApplicationAssembly {
         }
         timeline.applyRuntimeSnapshot(runtimeProjection.snapshot)
         let liveToolCalls = LiveToolCallStore()
-        let llmSessionFactory = LiveLLMBackendSessionFactory(
+        let llmSessionFactory = llmSessionFactory ?? LiveLLMBackendSessionFactory(
             nativeRunner: nativeRunner,
             codexRuntime: codexRuntime,
             toolCallStreamChanged: { [weak liveToolCalls] event in

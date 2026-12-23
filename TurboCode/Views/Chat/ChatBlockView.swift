@@ -61,6 +61,9 @@ struct ChatBlockView: View {
             if let list = block.taskList {
                 TaskListWidget(list: list)
             }
+        case .commandRuns:
+            // The turn draws its commands once, in the receipt.
+            EmptyView()
         }
     }
 

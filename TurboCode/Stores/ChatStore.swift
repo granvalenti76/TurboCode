@@ -1275,6 +1275,16 @@ public final class ChatStore {
         await sendReviewComments(comments, closesChangesInspector: false)
     }
 
+    /// Sends the annotations of one applied-edit receipt. The availability
+    /// check is the same one that enables the sheet's button.
+    func sendAppliedEditReviewComments(receiptID: String) async {
+        guard canSendAppliedEditReviewComments(receiptID: receiptID) else { return }
+        await sendReviewComments(
+            appliedEditReviewComments(receiptID: receiptID),
+            closesChangesInspector: false
+        )
+    }
+
     private func sendReviewComments(
         _ comments: [ReviewComment],
         closesChangesInspector: Bool
@@ -1331,10 +1341,7 @@ public final class ChatStore {
     /// on-device compaction has its own automatic path and is untouched.
     func compactContext() async {
         guard !busy else { return }
-        guard SessionRebuildHistory.supportsSummaryCompaction(
-            backend: activeBackend,
-            provider: modelRuntimeStore.activeRemoteModel?.provider
-        ) else {
+        guard supportsContextCompaction else {
             error = "/compact is available only for local Llama and Anthropic models."
             return
         }
@@ -1374,6 +1381,33 @@ public final class ChatStore {
             transcript: transcript,
             projection: projection
         )
+    }
+
+    /// Parts of the active session's context for the composer popover. Nil for
+    /// Codex, which keeps its transcript outside TurboCode, and before a
+    /// session exists.
+    func contextBreakdown(measuredTokens: Int?) async -> ContextBreakdown? {
+        guard activeBackend != .codex,
+              let transcript = await sessionCoordinator
+                  .foundationModelsTranscript() else { return nil }
+        // A long transcript is a lot of text to measure; keep it off the main
+        // actor so opening the popover never stalls the window.
+        return await Task.detached {
+            ContextBreakdown(sessionTranscript: transcript, measuredTokens: measuredTokens)
+        }.value
+    }
+
+    /// Whether `/compact` works with the active model.
+    var supportsContextCompaction: Bool {
+        SessionRebuildHistory.supportsSummaryCompaction(
+            backend: activeBackend,
+            provider: modelRuntimeStore.activeRemoteModel?.provider
+        )
+    }
+
+    /// Fill percentage that compacts automatically; 0 when it is turned off.
+    var autoCompactThresholdPercent: Int {
+        modelRuntimeStore.agentTuning.agent.autoCompactThresholdPercent
     }
 
     /// Rebuilds one released provider session from canonical history plus a
@@ -1895,6 +1929,12 @@ public final class ChatStore {
         // whenever the panel opens. Files staged or modified outside TurboCode
         // would otherwise stay invisible until a manual refresh or workspace
         // switch. Toggling the panel closed must not trigger a reload.
+        // The default view has no explicit mode, so toggling it means closing.
+        if mode == .changes, presentedInspectorMode == .changes {
+            closeRightPanel()
+            return
+        }
+        if mode == .changes { workbenchStore.inspectorDismissed = false }
         let opensChangesPanel = mode == .changes && workbenchStore.rightPanelMode != .changes
         workbenchStore.toggleRightPanel(mode)
         if opensChangesPanel {
@@ -1911,6 +1951,7 @@ public final class ChatStore {
     /// Closes the system inspector without discarding its conversation-local
     /// data, allowing the user to reopen the completed Activity summary.
     func closeRightPanel() {
+        workbenchStore.inspectorDismissed = true
         workbenchStore.rightPanelMode = nil
     }
 

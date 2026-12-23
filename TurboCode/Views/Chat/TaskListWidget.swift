@@ -109,6 +109,7 @@ private struct TaskListStepRow: View {
     let number: Int
     let total: Int
     let reduceMotion: Bool
+    @Environment(\.isTurnRunning) private var isTurnRunning
 
     var body: some View {
         HStack(spacing: 10) {
@@ -128,14 +129,25 @@ private struct TaskListStepRow: View {
     private var stateDescription: String {
         switch step.state {
         case .pending: "Not started"
-        case .active: "In progress"
+        case .active: isTurnRunning ? "In progress" : "Not finished"
         case .done: "Done"
         }
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the turn that owns a block is still running. Off by default, so
+    /// saved chats and previews stay still.
+    @Entry var isTurnRunning = false
+}
+
 /// Empty circle, accent ring while active, filled accent dot when done.
 private struct TaskListDot: View {
+    /// A model can end its turn with a step still active. Without this check
+    /// the ring pulsed for as long as the chat was open, redrawing the window
+    /// and using a third of a core with nothing to report.
+    @Environment(\.isTurnRunning) private var isTurnRunning
+
     let state: TaskListBlock.StepState
     let reduceMotion: Bool
 
@@ -150,7 +162,7 @@ private struct TaskListDot: View {
                 .scaleEffect(state == .done ? 1 : 0.2)
                 .opacity(state == .done ? 1 : 0)
                 .animation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.45), value: state)
-            if state == .active, !reduceMotion {
+            if state == .active, isTurnRunning, !reduceMotion {
                 TaskListPulse(size: size)
             }
         }

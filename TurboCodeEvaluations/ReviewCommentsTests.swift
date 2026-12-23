@@ -196,6 +196,60 @@ struct ReviewCommentsTests {
         #expect(!store.comments[0].isOutdated)
     }
 
+    @Test("Applied-edit diff lines anchor to their own side")
+    func appliedEditLinesAnchorBySide() throws {
+        let lines = DiffReviewLineBuilder.lines(
+            original: "keep\nold\n",
+            modified: "keep\nnew\n"
+        ).map(\.anchorLine)
+        let anchors = lines.indices.compactMap {
+            ReviewLineAnchor.make(
+                filePath: "spesa.rs",
+                lineIndex: $0,
+                lines: lines,
+                origin: .appliedEdit,
+                receiptID: "receipt"
+            )
+        }
+
+        #expect(anchors.map(\.side) == [.current, .original, .current])
+        #expect(anchors.map(\.lineNumber) == [1, 2, 2])
+        #expect(anchors.allSatisfy { $0.receiptID == "receipt" })
+
+        let request = try #require(
+            ReviewRequestBuilder.make(
+                comments: [ReviewComment(anchor: anchors[1], body: "Restore this.")]
+            )
+        )
+        #expect(request.promptText.contains("removed/original line 2"))
+        #expect(request.promptText.contains("Reviewed code: old"))
+        #expect(!request.promptText.contains("Git diff"))
+    }
+
+    @MainActor
+    @Test("Applied-edit comments stay on their receipt and ignore Git refreshes")
+    func appliedEditCommentsStayOnTheirReceipt() throws {
+        let store = ReviewDraftStore()
+        store.begin(workspaceRoot: "/tmp/workspace")
+        for receiptID in ["first", "second"] {
+            let anchor = try #require(
+                ReviewLineAnchor.make(
+                    filePath: "spesa.rs",
+                    lineIndex: 0,
+                    lines: [diffLine(1, "fn main() {", .context)],
+                    origin: .appliedEdit,
+                    receiptID: receiptID
+                )
+            )
+            _ = store.upsert(id: nil, anchor: anchor, body: "Note for \(receiptID)")
+        }
+
+        store.reconcile(workspaceRoot: "/tmp/workspace", sections: [])
+
+        #expect(store.comments.map(\.anchor.receiptID) == ["first", "second"])
+        #expect(store.comments.allSatisfy { !$0.isOutdated })
+    }
+
     @Test("Workspace review prompts describe content rather than Git code")
     func workspaceReviewPromptUsesDocumentLanguage() throws {
         let anchor = try #require(

@@ -35,6 +35,16 @@ public final class SettingsStore {
         didSet { UserDefaults.standard.set(projectTerminalEnabled, forKey: Self.projectTerminalKey) }
     }
     nonisolated static let projectTerminalKey = "projectTerminalEnabled"
+    /// Experimental: lists Apple PCC in the composer. Requests go to the
+    /// `fm serve` the user starts; TurboCode never starts it.
+    public var experimentalPCCEnabled = false {
+        didSet {
+            UserDefaults.standard.set(
+                experimentalPCCEnabled,
+                forKey: RemoteModelConfig.experimentalPCCKey
+            )
+        }
+    }
     /// Offers Editorial Desk in the toolbar, file previews, and file lists.
     /// Off by default because most users never write articles here. It only
     /// hides the ways in: drafts, the catalog, and publication receipts stay,
@@ -230,6 +240,7 @@ public final class SettingsStore {
         }
         // Absent means off: existing users also start without these buttons.
         projectTerminalEnabled = defaults.bool(forKey: Self.projectTerminalKey)
+        experimentalPCCEnabled = defaults.bool(forKey: RemoteModelConfig.experimentalPCCKey)
         editorialDeskEnabled = defaults.bool(forKey: Self.editorialDeskKey)
         // Absent means on, for existing users too.
         replyNotificationsEnabled = defaults.object(forKey: Self.replyNotificationsKey) as? Bool ?? true

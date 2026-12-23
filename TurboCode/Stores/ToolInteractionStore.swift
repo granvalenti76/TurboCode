@@ -48,10 +48,15 @@ final class ToolInteractionStore {
 
     /// Replaces an activity with the same call identity before appending it as
     /// the most recent item shown by the timeline.
-    func beginActivity(id: String, toolName: String? = nil, summary: String) {
+    func beginActivity(
+        id: String,
+        toolName: String? = nil,
+        summary: String,
+        command: String? = nil
+    ) {
         endActivity(id: id)
         activities.append(
-            ToolActivity(id: id, toolName: toolName, summary: summary)
+            ToolActivity(id: id, toolName: toolName, summary: summary, command: command)
         )
     }
 

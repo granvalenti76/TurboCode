@@ -131,6 +131,7 @@ final class ChatTimelineStore {
             )
             partialBlock.steeringDelivery = existing.steeringDelivery
             partialBlock.taskList = existing.taskList
+            partialBlock.commandRuns = existing.commandRuns
             blocks[index] = partialBlock
             if !partialReasoning.isEmpty {
                 blocks.insert(
@@ -330,6 +331,20 @@ final class ChatTimelineStore {
         insertBeforeActivePlaceholderOrAppend(
             ChatBlock(kind: .gitStatus, text: "", gitStatus: status)
         )
+    }
+
+    /// Adds a finished command to the current turn. A turn keeps one block for
+    /// all its commands, so a long verification does not fill the timeline.
+    func presentCommandRun(_ run: CommandRun) {
+        let turnStart = blocks.lastIndex { $0.kind == .user } ?? blocks.startIndex
+        if let index = blocks[turnStart...].lastIndex(where: { $0.commandRuns != nil }) {
+            guard blocks[index].commandRuns?.contains(where: { $0.id == run.id }) == false else { return }
+            blocks[index].commandRuns?.append(run)
+            return
+        }
+        var block = ChatBlock(kind: .commandRuns, text: "")
+        block.commandRuns = [run]
+        insertBeforeActivePlaceholderOrAppend(block)
     }
 
     /// Draws a task list above the reply it belongs to, or updates the one

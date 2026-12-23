@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Owns the ephemeral reviews assembled in the Changes inspector and Markdown
-/// file previews. Comments survive panel dismissal and content refreshes, but
+/// Owns the ephemeral reviews assembled in the Changes inspector, Markdown
+/// file previews and the applied-edit review sheet. Comments survive panel dismissal and content refreshes, but
 /// are intentionally cleared when the user changes workspace or conversation.
 @MainActor
 @Observable
@@ -40,6 +40,7 @@ final class ReviewDraftStore {
             !$0.isOutdated
                 && $0.anchor.filePath == anchor.filePath
                 && $0.anchor.origin == anchor.origin
+                && $0.anchor.receiptID == anchor.receiptID
                 && $0.anchor.side == anchor.side
                 && $0.anchor.lineNumber == anchor.lineNumber
                 && $0.anchor.content == anchor.content

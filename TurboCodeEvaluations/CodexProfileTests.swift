@@ -95,6 +95,7 @@ struct CodexProfileTests {
         #expect(CodexReasoningEffort.xhigh.displayName == "Extra High")
         #expect(CodexReasoningEffort.max.displayName == "Max")
         #expect(CodexReasoningEffort.ultra.displayName == "Ultra")
+        #expect(CodexReasoningEffort.persistent.displayName == "Persistent")
     }
 
     @Test("Codex context threshold uses latest usage rather than cumulative traffic")
@@ -210,6 +211,39 @@ struct CodexProfileTests {
 
         #expect(catalog.data.count == 2)
         #expect(catalog.data.last?.id == CodexAppServerClient.lunaModelID)
+    }
+
+    @Test("Persistent and future efforts do not block other Codex models")
+    func catalogToleratesNewEfforts() throws {
+        let data = Data("""
+        {"data":[
+          {
+            "id":"astra","model":"astra","displayName":"Astra","description":"",
+            "supportedReasoningEfforts":[
+              {"reasoningEffort":"future","description":"Unknown"},
+              {"reasoningEffort":"persistent","description":"Persistent"}
+            ],
+            "defaultReasoningEffort":"future"
+          },
+          {
+            "id":"future","model":"future","displayName":"Future","description":"",
+            "supportedReasoningEfforts":[{"reasoningEffort":"future","description":""}],
+            "defaultReasoningEffort":"future"
+          },
+          {
+            "id":"luna","model":"luna","displayName":"Luna","description":"",
+            "supportedReasoningEfforts":[{"reasoningEffort":"medium","description":""}],
+            "defaultReasoningEffort":"medium"
+          }
+        ]}
+        """.utf8)
+
+        let models = try JSONDecoder().decode(CodexModelListResult.self, from: data).data
+        #expect(models.map(\.id) == ["astra", "luna"])
+        let astra = try #require(models.first)
+        #expect(astra.supportedReasoningEfforts.map(\.reasoningEffort) == [.persistent])
+        #expect(astra.defaultReasoningEffort == .persistent)
+        #expect(models.last?.defaultReasoningEffort == .medium)
     }
 
     @Test("Codex catalog honors selection and keeps deterministic fallbacks")

@@ -348,11 +348,18 @@ actor CodexBackendSession: BackendSession {
             durationMilliseconds: startedAt.map {
                 max(0, Int(Date().timeIntervalSince($0) * 1_000))
             },
-            receipt: receipt
+            // TurboCode's own tools run Codex's commands too, so their text
+            // carries the same header as in a native turn.
+            receipt: receipt ?? CommandRunReader.read(
+                id: call.callID,
+                toolName: call.tool,
+                argumentsJSON: jsonString(call.arguments),
+                output: result.text
+            ).map(ToolReceipt.commandRun)
         )
     }
 
-    nonisolated private static func jsonString(_ value: CodexJSONValue) -> String {
+    nonisolated static func jsonString(_ value: CodexJSONValue) -> String {
         guard let data = try? JSONEncoder().encode(value),
               let string = String(data: data, encoding: .utf8) else {
             return "{}"

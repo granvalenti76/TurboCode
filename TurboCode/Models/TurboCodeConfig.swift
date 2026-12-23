@@ -379,11 +379,13 @@ public final class TurboCodeConfig {
     <!-- turbocode-managed:pcc-setup-v1 -->
     ## Apple PCC status
 
-    Apple PCC through `fm serve` is retired and is not a selectable TurboCode
-    profile, override, composer model, or delegated worker. Do not recommend
-    starting `fm serve` or configuring the old PCC endpoint.
-    PCC-RETIREMENT: remove this managed compatibility section with the legacy
-    provider code.
+    Apple PCC is experimental and off by default. The user turns it on in
+    **TurboCode > Settings > General > Experimental**, runs `fm serve` in Apple's
+    Terminal app (other terminals are refused), keeps it open, and chooses
+    Apple PCC in the composer. No API key or `models.json` entry is needed.
+    Apple sets a daily limit and may remove access at any time. PCC is not
+    available in custom profiles or as a delegated worker. Do not recommend it
+    unless the user asks about it.
     """
 
     private static let turboCodeSkill = """
@@ -980,11 +982,34 @@ nonisolated public struct RemoteModelConfig: Codable, Hashable, Sendable, Identi
     public var credential: String?
     public var enabled: Bool
 
-    /// Temporary compatibility gate for model records written before Apple
-    /// disabled the PCC model behind `fm serve`.
+    /// Identifies PCC records. Those stored in `models.json` by old versions
+    /// are always ignored; only the experimental setting below adds the model.
     // PCC-RETIREMENT: remove this property together with `RemoteModelRole.pcc`.
     public var isRetiredPCC: Bool {
         role == .pcc || id == "apple-pcc"
+    }
+
+    static let experimentalPCCKey = "experimentalPCCEnabled"
+
+    /// Experimental PCC through a `fm serve` the user keeps running in Apple's
+    /// Terminal. It is added in memory only, so `models.json` never holds it
+    /// and turning the setting off leaves nothing behind.
+    static func addingExperimentalPCC(
+        to models: [RemoteModelConfig],
+        preferences: UserDefaults
+    ) -> [RemoteModelConfig] {
+        let configured = models.filter { !$0.isRetiredPCC }
+        guard preferences.bool(forKey: experimentalPCCKey) else { return configured }
+        return configured + [RemoteModelConfig(
+            id: "apple-pcc",
+            name: "Apple PCC",
+            url: "http://127.0.0.1:1976/v1",
+            modelName: "pcc",
+            temperature: 0.6,
+            role: .pcc,
+            reasoningTransport: .none,
+            supportsReasoning: false
+        )]
     }
 
     public init(

@@ -85,11 +85,26 @@ actor FoundationModelsSessionRuntime {
         session.transcript
     }
 
-    /// Synchronizes entries appended by the active provider and returns the
-    /// unprojected history used by persistence and transcript inspection.
-    func canonicalTranscript() -> Transcript {
-        synchronizeCanonicalHistory()
-        return Transcript(entries: canonicalHistory)
+    /// Returns the unprojected history used by persistence and transcript
+    /// inspection, recording what the provider appended since the last read.
+    ///
+    /// `turnInProgress` must be true while a turn is running on this session.
+    /// The framework exposes the answer being streamed as an ordinary entry
+    /// that keeps growing, so recording it then would leave the partial text
+    /// in history next to the finished one. Such a read returns the running
+    /// turn's entries without recording them; they enter history once, when
+    /// the turn has ended.
+    func canonicalTranscript(turnInProgress: Bool = false) -> Transcript {
+        guard turnInProgress else {
+            synchronizeCanonicalHistory()
+            return Transcript(entries: canonicalHistory)
+        }
+        // A save made now is what a crash would leave on disk. A call still
+        // waiting for its output is dropped because servers reject it.
+        let runningTurn = SessionRebuildHistory.droppingIncompleteToolExchanges(
+            unrecordedEntries(in: Array(session.transcript))
+        )
+        return Transcript(entries: canonicalHistory + runningTurn)
     }
 
     var transcriptContextProjection: TranscriptContextProjection {
@@ -142,19 +157,23 @@ actor FoundationModelsSessionRuntime {
     /// history delta or enter canonical persistence.
     private func synchronizeCanonicalHistory() {
         let current = Array(session.transcript)
+        canonicalHistory.append(contentsOf: unrecordedEntries(in: current))
+        materializedSnapshot = current
+    }
+
+    private func unrecordedEntries(
+        in current: [Transcript.Entry]
+    ) -> [Transcript.Entry] {
         // Steering injected at a tool boundary sits inside its tool exchange
         // in the live session (see `SteeringBoundaryModifier`). Durable
         // history stores it after the output, so the Transcript sheet, context
         // exclusion and session rebuilds see ordinary, contiguous exchanges.
-        canonicalHistory.append(
-            contentsOf: Transcript.deferringPromptsPastToolOutputs(
-                FoundationModelsTranscriptDelta.newEntries(
-                    previous: materializedSnapshot,
-                    current: current
-                )
+        Transcript.deferringPromptsPastToolOutputs(
+            FoundationModelsTranscriptDelta.newEntries(
+                previous: materializedSnapshot,
+                current: current
             )
         )
-        materializedSnapshot = current
     }
 }
 
