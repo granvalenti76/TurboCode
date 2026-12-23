@@ -5,7 +5,7 @@ All notable changes to TurboCode are documented in this file.
 The project follows Semantic Versioning while its public API and persisted
 formats continue to evolve before 1.0.
 
-## [0.69] - Unreleased
+## [0.69] - 2026-12-24
 
 TurboCode 0.69 is about seeing what the model did. Commands appear in the
 chat while they run, and each turn ends with a receipt of the files it edited
@@ -58,9 +58,13 @@ In the composer:
   conversation, system prompt, and `AGENTS.md`. The total comes from the
   provider, the parts are estimates. **Compact Now** is there for the models
   that support `/compact`.
+- **Persistent** reasoning effort for the Codex models that offer it.
 
 ### Fixes
 
+- Codex connects again when its model list contains a reasoning effort that
+  TurboCode does not know. The unknown effort is left out; before, it made the
+  whole list unreadable. A model with no known effort is not listed.
 - A request prepared in the composer, such as **Create** for `AGENTS.md`, is no
   longer selected as a whole: the next key adds to it instead of erasing it.
 - A task list left with a step in progress no longer pulses after the turn has
