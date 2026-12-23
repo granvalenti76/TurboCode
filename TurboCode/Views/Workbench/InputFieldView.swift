@@ -420,7 +420,7 @@ struct InputFieldView: View {
 
     private var backendMenu: some View {
         Menu {
-            ForEach(ComposerProfileMenu.defaults) { id in
+            ForEach(ComposerProfileMenu.entries(models: chatStore.remoteModels)) { id in
                 // Codex executes on the Mac, so it cannot serve a Cowork
                 // session; message admission rejects it as a second barrier.
                 defaultProfileMenu(id)

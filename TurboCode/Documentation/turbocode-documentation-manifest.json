@@ -20,7 +20,7 @@
       "title": "Models and Orchestrator Mode",
       "summary": "How to use Codex and when to use on-device, standalone, or delegated models.",
       "file": "turbocode-models.md",
-      "keywords": ["model", "Apple", "on-device", "orchestrator", "Llama", "Codex", "ChatGPT", "DeepSeek", "delegate", "configure", "configuro", "setup"]
+      "keywords": ["model", "Apple", "on-device", "orchestrator", "Llama", "PCC", "Private Cloud Compute", "fm serve", "Codex", "ChatGPT", "DeepSeek", "delegate", "configure", "configuro", "setup"]
     },
     {
       "id": "xcode-tools",

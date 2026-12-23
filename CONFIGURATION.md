@@ -503,7 +503,7 @@ The same option is under **TurboCode > Settings > Agents > Context**.
 
 `delegateModelID` selects the model used by `call_powerful_model` while the Apple
 on-device model is running in orchestrator mode. The value must match an enabled
-model ID from `~/.turbocode/models.json`, such as `llama`, `apple-pcc`, or
+model ID from `~/.turbocode/models.json`, such as `llama` or
 `deepseek`. Models that require credentials must also be configured in the macOS
 Keychain. The same option is available under **TurboCode > Settings > Agents**.
 

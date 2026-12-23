@@ -128,7 +128,14 @@ struct ProviderLanguageModel: LanguageModel {
             let executor = ChatCompletionsLanguageModel.Executor(
                 configuration: baseModel.executorConfiguration
             )
-            try await executor.respond(to: request, model: baseModel, streamingInto: channel)
+            do {
+                try await executor.respond(to: request, model: baseModel, streamingInto: channel)
+            } catch {
+                // The raw HTTP body does not say what to do about `fm serve`.
+                guard configuration.model.role == .pcc,
+                      let failure = PCCRequestError(error) else { throw error }
+                throw failure
+            }
         }
 
         private func reasoningEffort(_ level: ContextOptions.ReasoningLevel?) -> String {
@@ -166,6 +173,47 @@ nonisolated enum ModelRequestTransport {
         configuration.timeoutIntervalForRequest = .infinity
         configuration.timeoutIntervalForResource = .infinity
         return configuration
+    }
+}
+
+/// Failures of the experimental PCC route that the user can act on.
+///
+/// Apple's `fm serve` refuses PCC outside its Terminal app and enforces a
+/// daily limit whose size it does not publish. Any other error, a cancelled
+/// request included, is left as it is.
+nonisolated enum PCCRequestError: LocalizedError, Equatable {
+    case serverNotRunning
+    case unavailable
+    case dailyLimitReached
+
+    init?(_ error: any Error) {
+        switch error {
+        case let error as URLError
+            where error.code == .cannotConnectToHost || error.code == .networkConnectionLost:
+            self = .serverNotRunning
+        case ChatCompletionsLanguageModel.RequestError.httpError(statusCode: 429, data: _):
+            self = .dailyLimitReached
+        case ChatCompletionsLanguageModel.RequestError.httpError(statusCode: 503, data: _):
+            self = .unavailable
+        // Once the stream has started, the status arrives as the error's code.
+        case let error as ChatCompletionsLanguageModel.APIError where error.code == "429":
+            self = .dailyLimitReached
+        case let error as ChatCompletionsLanguageModel.APIError where error.code == "503":
+            self = .unavailable
+        default:
+            return nil
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .serverNotRunning:
+            "Apple PCC is not reachable. Run `fm serve` in Apple's Terminal app and keep it open."
+        case .unavailable:
+            "Apple PCC is not available. Check that `fm serve` was started in Apple's Terminal app, not in another terminal."
+        case .dailyLimitReached:
+            "Apple PCC refused the request because its usage limit was reached. Try again later or choose another model."
+        }
     }
 }
 

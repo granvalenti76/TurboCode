@@ -98,8 +98,8 @@ For remote and frontier inference, the current supported adapters are OpenAI
 Codex and DeepSeek. Additional third-party adapters may be added in the
 future without changing the workspace and tool model.
 
-Apple Private Cloud Compute through `fm serve` remains a legacy compatibility
-path. It is not exposed as a selectable default backend.
+Apple Private Cloud Compute through `fm serve` is experimental and off by
+default. Apple may change or remove access at any time.
 
 ## Studio
 

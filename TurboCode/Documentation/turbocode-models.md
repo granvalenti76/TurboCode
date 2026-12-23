@@ -61,13 +61,18 @@ advertises `delegate_task` and routes it through the shared worker and Activity
 pipeline; coding tasks use the applicable verification path. Direct Codex
 profiles do not receive that tool.
 
-## Apple PCC status
+## Apple PCC (experimental)
 
-Apple's PCC model exposed through `fm serve` is retired in the current
-Foundation Models environment. TurboCode no longer exposes it as a default
-profile, custom-profile override, composer model, or delegated worker. Legacy
-PCC records remain readable only long enough for the compatibility code marked
-`PCC-RETIREMENT` to be removed.
+Apple's Private Cloud Compute model is off by default. To use it:
+
+1. Run `fm serve` in Apple's Terminal app and keep it open. Apple refuses PCC
+   when the command runs in another terminal.
+2. Turn on **Settings > General > Experimental > Enable Apple PCC**.
+3. Choose **Apple PCC** in the composer.
+
+No API key or `models.json` entry is needed. Apple sets a daily limit and may
+change or remove access at any time, so the feature may stop working in future
+versions. PCC is not available in custom profiles or as a delegated worker.
 
 ## Repository mapping and context budgets
 

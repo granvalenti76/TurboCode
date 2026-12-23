@@ -174,9 +174,11 @@ final class ModelRuntimeStore {
             ?? RemoteModelConfig.defaults
         // PCC-RETIREMENT: keep this defensive gate until the legacy backend
         // and role are removed from persisted/runtime compatibility code.
-        let selectableRemoteModels = configuredRemoteModels.filter {
-            !$0.isRetiredPCC
-        }
+        // The experimental setting adds PCC back for the composer only.
+        let selectableRemoteModels = RemoteModelConfig.addingExperimentalPCC(
+            to: configuredRemoteModels,
+            preferences: preferences
+        )
         let savedProfileID = preferences.string(
             forKey: "activeDynamicProfileID"
         ).flatMap(UUID.init(uuidString:))
@@ -455,10 +457,14 @@ final class ModelRuntimeStore {
     }
 
     func reloadRemoteModels() -> Bool {
-        guard let loaded = try? TurboCodeConfig.shared.loadRemoteModels(),
-              !loaded.isEmpty else { return false }
+        guard let configured = try? TurboCodeConfig.shared.loadRemoteModels(),
+              !configured.isEmpty else { return false }
         // PCC-RETIREMENT: this compatibility gate can go with the backend.
-        remoteModels = loaded.filter { !$0.isRetiredPCC }
+        let loaded = RemoteModelConfig.addingExperimentalPCC(
+            to: configured,
+            preferences: preferences
+        )
+        remoteModels = loaded
         // Loading model metadata is safe at startup; credential validation is
         // deliberately deferred to an explicit model selection or request.
         let selected = loaded.first(where: {

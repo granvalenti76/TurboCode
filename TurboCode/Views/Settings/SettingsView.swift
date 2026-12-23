@@ -315,6 +315,7 @@ private extension Color {
 
 struct GeneralSettingsView: View {
     @Environment(SettingsStore.self) private var settings
+    @Environment(ChatStore.self) private var chatStore
 
     var body: some View {
         let s = Bindable(settings)
@@ -369,6 +370,20 @@ struct GeneralSettingsView: View {
                     Text("Notifications can appear on the lock screen.")
                 }
                 .disabled(!settings.replyNotificationsEnabled)
+            }
+
+            Section {
+                Toggle(isOn: s.experimentalPCCEnabled) {
+                    Text("Enable Apple PCC")
+                    Text("Adds Apple's Private Cloud Compute model to the composer.")
+                }
+                .onChange(of: settings.experimentalPCCEnabled) {
+                    Task { await chatStore.reloadRemoteModels() }
+                }
+            } header: {
+                Text("Experimental")
+            } footer: {
+                Text("Requires `fm serve` running in Apple's Terminal app. Apple sets a daily limit and may change or remove access at any time, so this feature may stop working in future versions.")
             }
         }
         .formStyle(.grouped)

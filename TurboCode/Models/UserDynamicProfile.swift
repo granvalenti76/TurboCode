@@ -72,6 +72,11 @@ nonisolated enum ProfileBaseModelID: String, CaseIterable, Codable, Identifiable
 nonisolated enum ComposerProfileMenu {
     static let defaults: [ProfileBaseModelID] = [.onDevice, .codex, .llama, .deepseek, .anthropic]
 
+    /// PCC is listed only while its experimental setting adds the model.
+    static func entries(models: [RemoteModelConfig]) -> [ProfileBaseModelID] {
+        defaults + (models.contains(where: \.isRetiredPCC) ? [.pcc] : [])
+    }
+
     static func name(for id: ProfileBaseModelID, models: [RemoteModelConfig]) -> String {
         models.first { $0.id == id.remoteModelID }?.name ?? id.displayName
     }
