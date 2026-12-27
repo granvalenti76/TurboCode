@@ -63,13 +63,23 @@ struct ChatContentView: View {
     /// The returned attachments join the draft that exists when decoding ends.
     private func acceptDroppedFiles(_ urls: [URL]) {
         let existingCount = composer.imageAttachments.count
+        // Codex takes no images in any case, so it must not point to a setting
+        // that would not help.
+        let readerApplies = chatStore.canReadImages(enabled: true)
+        let canRead = chatStore.canReadImages(enabled: settings.imageReaderEnabled)
         Task {
             let store = chatStore
             let outcome = await Task.detached {
                 await ComposerImageIntake.process(
                     urls: urls,
                     existingCount: existingCount,
-                    supportsVision: { await store.activeModelSupportsImages() }
+                    unsupportedNotice: readerApplies
+                        ? ComposerImageNotice.readerOff
+                        : ComposerImageNotice.visionUnsupported,
+                    supportsVision: {
+                        if canRead { return true }
+                        return await store.activeModelSupportsImages()
+                    }
                 )
             }.value
             composer.addImages(outcome.attachments)

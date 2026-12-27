@@ -164,14 +164,19 @@ struct LocalServerSettingsSection: View {
         switch kind {
         case .llamaServer:
             guard let vision = detectedServer?.supportsVision else { return "Asked to the server" }
-            return vision ? "Supported" : "Not supported by the loaded model"
+            return vision ? "Supported" : withoutVision("Not supported by the loaded model")
         case .mlxVLM:
             return "Supported"
         case .fermion:
-            return "Not supported by the loaded model"
+            return withoutVision("Not supported by the loaded model")
         case .openAICompatible:
-            return "Off"
+            return withoutVision("Off")
         }
+    }
+
+    /// Names the Apple reader when it covers for a model without vision.
+    private func withoutVision(_ fallback: String) -> String {
+        settings.imageReaderEnabled ? "Read by \(settings.imageReaderEngine.displayName)" : fallback
     }
 
     /// Shown when the server answers as a different kind than the one picked.

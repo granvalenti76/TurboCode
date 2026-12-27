@@ -587,6 +587,7 @@ final class ChatResponseCoordinator {
         presenter.beginResponse(
             displayText: visibleInTimeline ? displayText : nil,
             imageThumbnails: imageAttachments.map(\.thumbnail),
+            imageReadings: imageAttachments.compactMap(\.reading),
             placeholderID: placeholderID,
             model: modelName,
             turnID: turnID,

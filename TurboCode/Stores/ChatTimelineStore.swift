@@ -57,6 +57,7 @@ final class ChatTimelineStore {
     func beginResponse(
         displayText: String?,
         imageThumbnails: [ChatImageThumbnail] = [],
+        imageReadings: [ChatImageReading] = [],
         placeholderID: String,
         model: String
     ) {
@@ -70,6 +71,7 @@ final class ChatTimelineStore {
                 )
             )
             userBlock.imageThumbnails = imageThumbnails
+            userBlock.imageReadings = imageReadings.isEmpty ? nil : imageReadings
             blocks.append(userBlock)
         }
         blocks.append(

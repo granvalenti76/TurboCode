@@ -45,6 +45,15 @@ public final class SettingsStore {
             )
         }
     }
+    /// Lets an Apple model describe images for chat models without vision.
+    /// Off by default because PCC sends the image off the Mac.
+    var imageReaderEnabled = false {
+        didSet { UserDefaults.standard.set(imageReaderEnabled, forKey: ImageReaderPreferences.enabledKey) }
+    }
+    /// The default reader; the composer can override it for one message.
+    var imageReaderEngine = ImageReaderEngine.pcc {
+        didSet { UserDefaults.standard.set(imageReaderEngine.rawValue, forKey: ImageReaderPreferences.engineKey) }
+    }
     /// Offers Editorial Desk in the toolbar, file previews, and file lists.
     /// Off by default because most users never write articles here. It only
     /// hides the ways in: drafts, the catalog, and publication receipts stay,
@@ -241,6 +250,9 @@ public final class SettingsStore {
         // Absent means off: existing users also start without these buttons.
         projectTerminalEnabled = defaults.bool(forKey: Self.projectTerminalKey)
         experimentalPCCEnabled = defaults.bool(forKey: RemoteModelConfig.experimentalPCCKey)
+        imageReaderEnabled = defaults.bool(forKey: ImageReaderPreferences.enabledKey)
+        imageReaderEngine = defaults.string(forKey: ImageReaderPreferences.engineKey)
+            .flatMap(ImageReaderEngine.init(rawValue:)) ?? .pcc
         editorialDeskEnabled = defaults.bool(forKey: Self.editorialDeskKey)
         // Absent means on, for existing users too.
         replyNotificationsEnabled = defaults.object(forKey: Self.replyNotificationsKey) as? Bool ?? true

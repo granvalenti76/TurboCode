@@ -18,6 +18,9 @@ nonisolated struct ComposerImageAttachment: Identifiable, Sendable, Hashable {
     /// Rendered by the composer and timeline. Kept small because `ChatBlock`
     /// hashes its contents whenever the timeline diffs.
     let thumbnailJPEGData: Data
+    /// Present once an Apple model described the image for a text-only chat
+    /// model. Such an image is shown in the chat but never sent to the model.
+    var reading: ChatImageReading? = nil
 
     var thumbnail: ChatImageThumbnail {
         ChatImageThumbnail(id: id, fileName: fileName, jpegData: thumbnailJPEGData)
@@ -37,6 +40,8 @@ nonisolated enum ComposerImagePolicy {
 
 nonisolated enum ComposerImageNotice {
     static let visionUnsupported = "This model doesn't support images."
+    static let readerOff = "This model doesn't support images. Turn on Images in Settings › Providers."
+    static let draftChanged = "The message changed while its image was being read. Send it again."
     static let notAnImage = "Only image files can be added."
     static let tooManyImages = "You can attach up to \(ComposerImagePolicy.maxAttachmentCount) images."
     static let tooLarge = "Images must be under \(ComposerImagePolicy.maxSourceByteCount / 1_048_576) MB."
@@ -165,6 +170,7 @@ nonisolated enum ComposerImageIntake {
     static func process(
         urls: [URL],
         existingCount: Int,
+        unsupportedNotice: String = ComposerImageNotice.visionUnsupported,
         supportsVision: @Sendable () async -> Bool
     ) async -> Outcome {
         guard !urls.isEmpty else { return Outcome() }
@@ -172,7 +178,7 @@ nonisolated enum ComposerImageIntake {
             return Outcome(notice: ComposerImageNotice.notAnImage)
         }
         guard await supportsVision() else {
-            return Outcome(notice: ComposerImageNotice.visionUnsupported)
+            return Outcome(notice: unsupportedNotice)
         }
 
         var outcome = Outcome()

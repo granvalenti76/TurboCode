@@ -178,12 +178,15 @@ nonisolated final class NativeResponseRunner: NativeResponseRunning, Sendable {
             }
 
         do {
-            let stream = request.imageAttachments.isEmpty
+            // A described image is already in the prompt as text, and its model
+            // rejects image parts.
+            let modelImages = request.imageAttachments.filter { $0.reading == nil }
+            let stream = modelImages.isEmpty
                 ? session.streamResponse(to: request.prompt)
                 : session.streamResponse(
                     to: ComposerImageAttachment.prompt(
                         text: request.prompt,
-                        attachments: request.imageAttachments
+                        attachments: modelImages
                     )
                 )
             for try await snapshot in stream {

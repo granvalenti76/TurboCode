@@ -101,6 +101,10 @@ struct ChatBlockView: View {
                         }
                     }
 
+                if let readings = block.imageReadings, !readings.isEmpty {
+                    ImageReadingDisclosure(readings: readings)
+                }
+
                 // Model badge
                 if let model = block.model {
                     ModelBadgeView(model: model, providerId: block.providerId)

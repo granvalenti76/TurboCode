@@ -602,6 +602,7 @@ struct ProviderSettingsView: View {
         return Form {
             SettingsPaneHeader(section: .providers)
             LocalServerSettingsSection()
+            ImageReaderSettingsSection()
             providerKeySection(
                 "DeepSeek",
                 key: s.deepseekAPIKey,

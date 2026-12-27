@@ -430,7 +430,9 @@ nonisolated enum SessionRebuildHistory {
     static func fromVisibleBlocks(_ blocks: [ChatBlock]) -> [Transcript.Entry] {
         blocks.compactMap { block in
             let segment = Transcript.Segment.text(
-                Transcript.TextSegment(content: block.text)
+                Transcript.TextSegment(
+                    content: ChatImageReading.appending(block.imageReadings ?? [], to: block.text)
+                )
             )
             switch block.kind {
             case .user:

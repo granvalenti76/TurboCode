@@ -198,6 +198,8 @@ nonisolated public struct StoredBlock: Codable, Hashable, Sendable, Identifiable
     public var taskList: TaskListBlock?
     /// Optional like `taskList`, so earlier sessions decode unchanged (v1).
     public var commandRuns: [CommandRun]?
+    /// Optional like `taskList`, so earlier sessions decode unchanged (v1).
+    var imageReadings: [ChatImageReading]?
     var steeringDelivery: SteeringDeliveryMetadata?
 
     public init(id: String = UUID().uuidString, kind: String, text: String,

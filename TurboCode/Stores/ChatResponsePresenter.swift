@@ -44,6 +44,7 @@ final class ChatResponsePresenter {
     func beginResponse(
         displayText: String?,
         imageThumbnails: [ChatImageThumbnail] = [],
+        imageReadings: [ChatImageReading] = [],
         placeholderID: String,
         model: String,
         turnID: TurnID,
@@ -52,6 +53,7 @@ final class ChatResponsePresenter {
         timeline.beginResponse(
             displayText: displayText,
             imageThumbnails: imageThumbnails,
+            imageReadings: imageReadings,
             placeholderID: placeholderID,
             model: model
         )

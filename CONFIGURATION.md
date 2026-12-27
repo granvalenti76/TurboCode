@@ -55,6 +55,35 @@ kept; the display name follows the model only when the model
 changes. The file is re-read just before the write, so hand edits made while
 Settings was open are preserved.
 
+## Images for models without vision
+
+**Settings → Providers → Images** lets an Apple model describe an image for a
+chat model that cannot see it, such as Neutrino-2 or DeepSeek. It is off by
+default. Models with their own vision still receive the image directly.
+
+1. In Apple's **Terminal** app, run `fm serve` and keep the window open. Apple
+   refuses PCC when the command is started from any other app.
+2. Turn on **Read images for models without vision** and choose a reader.
+
+| Reader | Where the image goes | Limit |
+|---|---|---|
+| Apple PCC | Apple Private Cloud Compute | Daily; Apple does not publish it |
+| Apple on-device | Stays on this Mac | None |
+
+The choice in Settings is the default. When an image is attached, the composer
+offers the same choice for that message. TurboCode never switches reader by
+itself: if PCC reaches its limit, the message and its image stay in the
+composer until you choose another reader.
+
+TurboCode sends the image and the text of your message to `fm serve` at
+`http://127.0.0.1:1976`, then passes the description to the chat model. **Read
+by** under the sent message shows that description. It is saved with the chat;
+the image is not. The description is written in English and covers first what your
+message asks about, then the whole image; text in the image is quoted in its own
+language, and the chat model answers in yours. This setting is separate from **Experimental → Enable Apple
+PCC**, which offers PCC as a chat model. Codex and images returned by tools are
+not covered.
+
 ## Anthropic
 
 **Settings → Providers → Anthropic** stores the API key in the Keychain under

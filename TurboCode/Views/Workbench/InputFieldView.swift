@@ -4,6 +4,7 @@ import SwiftUI
 
 struct InputFieldView: View {
     @Environment(ChatStore.self) private var chatStore
+    @Environment(SettingsStore.self) private var settings
     @Environment(ComposerCommandRouter.self) private var commandRouter
     @Environment(ComposerViewModel.self) private var composer
     @Environment(ChatPresentationViewModel.self) private var presentation
@@ -14,6 +15,11 @@ struct InputFieldView: View {
     @State private var showsDynamicRouting = false
     @State private var coworkDeliverableCount = 0
     @State private var isSubmittingImages = false
+    /// Set while an Apple model describes the draft's images.
+    @State private var readingEngine: ImageReaderEngine?
+    @State private var imageSubmission: Task<Void, Never>?
+    /// Whether the active model needs the draft's images described.
+    @State private var needsImageReader = false
     /// True while a steering submission waits for the progress-question
     /// classifier. The draft stays visible during that wait, so without this
     /// a second Return would queue the same instruction twice.
@@ -185,6 +191,28 @@ struct InputFieldView: View {
                         .accessibilityLabel("Remove image \(attachment.fileName)")
                     }
             }
+            if let readingEngine {
+                ProgressView().controlSize(.small)
+                Text("Reading with \(readingEngine.displayName)…")
+                    .font(AppTypography.metadata)
+                    .foregroundStyle(.secondary)
+                Button("Cancel") { imageSubmission?.cancel() }
+                    .controlSize(.small)
+            } else if needsImageReader, chatStore.canReadImages(enabled: settings.imageReaderEnabled) {
+                // The choice sits here because PCC's limit is unknown until it
+                // is reached, and only the user can weigh it for this image.
+                Picker("Read with", selection: Binding(
+                    get: { composer.imageReaderEngine ?? settings.imageReaderEngine },
+                    set: { composer.imageReaderEngine = $0 }
+                )) {
+                    ForEach(ImageReaderEngine.allCases) { Text($0.displayName).tag($0) }
+                }
+                .controlSize(.small)
+                .fixedSize()
+            }
+        }
+        .task(id: "\(chatStore.activeBackend.rawValue)-\(chatStore.activeRemoteModel?.id ?? "")-\(chatStore.activeRemoteModel?.modelName ?? "")") {
+            needsImageReader = !(await chatStore.activeModelSupportsImages())
         }
     }
 
@@ -681,23 +709,61 @@ struct InputFieldView: View {
 
     /// Rechecks vision before clearing anything: the model may have changed since
     /// the drop, and a refusal must leave both the text and the images in place.
-    /// Images are taken only after the router declines the text, because a local
-    /// command never reaches the model and must leave them in the draft.
+    /// Local commands never reach the model, so they leave the images in the draft.
+    ///
+    /// When the model has no vision, an Apple model describes the images first.
+    /// That takes seconds, so the draft stays untouched until it succeeds: a
+    /// daily limit or a stopped `fm serve` must cost the user nothing.
     private func sendComposerInputWithImages(_ text: String) {
         guard !isSubmittingImages else { return }
         isSubmittingImages = true
         let generation = composer.editGeneration
-        Task {
-            defer { isSubmittingImages = false }
-            guard await chatStore.activeModelSupportsImages() else {
-                composer.showImageNotice(ComposerImageNotice.visionUnsupported)
+        let threadID = chatStore.activeThreadId
+        var images = composer.imageAttachments
+        let imageIDs = images.map(\.id)
+        imageSubmission = Task {
+            defer {
+                isSubmittingImages = false
+                readingEngine = nil
+                imageSubmission = nil
+            }
+            if ComposerCommandParser.parse(text) != nil {
+                composer.reset()
+                _ = await commandRouter.execute(text)
                 return
             }
-            // Text typed during the probe is not what the user chose to send.
-            guard composer.editGeneration == generation else { return }
+            if await chatStore.activeModelSupportsImages() == false {
+                guard chatStore.canReadImages(enabled: settings.imageReaderEnabled) else {
+                    composer.showImageNotice(
+                        chatStore.canReadImages(enabled: true)
+                            ? ComposerImageNotice.readerOff
+                            : ComposerImageNotice.visionUnsupported
+                    )
+                    return
+                }
+                let engine = composer.imageReaderEngine ?? settings.imageReaderEngine
+                readingEngine = engine
+                do {
+                    images = try await AppleImageReader().read(images, request: text, engine: engine)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    composer.showImageNotice(error.localizedDescription, for: .seconds(8))
+                    return
+                }
+            }
+            guard !Task.isCancelled else { return }
+            // Text typed or images changed meanwhile are not what the user
+            // chose to send, and another chat must not receive the message.
+            guard composer.editGeneration == generation,
+                  composer.imageAttachments.map(\.id) == imageIDs,
+                  chatStore.activeThreadId == threadID else {
+                composer.showImageNotice(ComposerImageNotice.draftChanged, for: .seconds(5))
+                return
+            }
             composer.reset()
-            if await commandRouter.execute(text) == false,
-               await chatStore.sendMessage(text, images: composer.takeImages()) == false {
+            _ = composer.takeImages()
+            if await chatStore.sendMessage(text, images: images) == false {
                 restoreDraftAfterRefusedSend(text)
             }
         }

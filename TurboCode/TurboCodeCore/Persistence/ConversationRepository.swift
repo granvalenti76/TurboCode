@@ -440,6 +440,7 @@ private extension ChatBlock {
         steeringDelivery = stored.steeringDelivery
         taskList = stored.taskList
         commandRuns = stored.commandRuns
+        imageReadings = stored.imageReadings
     }
 }
 
@@ -463,6 +464,7 @@ private extension StoredBlock {
         stored.steeringDelivery = block.steeringDelivery
         stored.taskList = block.taskList
         stored.commandRuns = block.commandRuns
+        stored.imageReadings = block.imageReadings
         self = stored
     }
 }

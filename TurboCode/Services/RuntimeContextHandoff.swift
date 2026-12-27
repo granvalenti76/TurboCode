@@ -117,7 +117,8 @@ nonisolated enum RuntimeContextHandoff {
     private static func renderBlock(_ block: ChatBlock) -> String? {
         switch block.kind {
         case .user:
-            return meaningful(block.text).map { "USER:\n\($0)" }
+            return meaningful(ChatImageReading.appending(block.imageReadings ?? [], to: block.text))
+                .map { "USER:\n\($0)" }
         case .assistant, .productGuide:
             return meaningful(block.text).map { "ASSISTANT:\n\($0)" }
         case .diffPatch:

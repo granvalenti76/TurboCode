@@ -1148,7 +1148,8 @@ public final class ChatStore {
     }
 
     /// Sends a composer turn carrying images. Callers check
-    /// `activeModelSupportsImages()` first, so the draft survives a refusal.
+    /// `activeModelSupportsImages()` first, or have the images described by
+    /// `AppleImageReader`, so the draft survives a refusal.
     @discardableResult
     func sendMessage(_ text: String, images: [ComposerImageAttachment]) async -> Bool {
         presentationViewModel.clearCompactionNotice()
@@ -1157,7 +1158,7 @@ public final class ChatStore {
         ) else { return false }
         return await sendMessage(
             text,
-            promptText: promptText,
+            promptText: ChatImageReading.appending(images.compactMap(\.reading), to: promptText),
             imageAttachments: images,
             visibleInTimeline: true
         )
@@ -1172,6 +1173,12 @@ public final class ChatStore {
             systemModelSupportsVision: { ModelVisionSupport.systemModelSupportsVision() },
             probeServer: { await LlamaServerRuntimeProbe.supportsVision(from: $0) }
         )
+    }
+
+    /// Whether an Apple model may describe images for the active model. Codex
+    /// is excluded because its turns carry no composer images at all.
+    func canReadImages(enabled: Bool) -> Bool {
+        enabled && activeBackend != .codex
     }
 
     /// Captures a correction for the active conversational turn. The runtime

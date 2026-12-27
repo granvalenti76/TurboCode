@@ -24,6 +24,8 @@ final class ComposerViewModel {
     /// and local commands clear the text but cannot consume images, which must
     /// stay in the draft for the next model turn.
     private(set) var imageAttachments: [ComposerImageAttachment] = []
+    /// Reader chosen for this draft only; nil follows Settings.
+    var imageReaderEngine: ImageReaderEngine?
     private(set) var imageNotice: String?
     @ObservationIgnored private var imageNoticeDismissal: Task<Void, Never>?
 
@@ -45,7 +47,10 @@ final class ComposerViewModel {
 
     /// Hands the draft's images to exactly one turn.
     func takeImages() -> [ComposerImageAttachment] {
-        defer { imageAttachments = [] }
+        defer {
+            imageAttachments = []
+            imageReaderEngine = nil
+        }
         return imageAttachments
     }
 
