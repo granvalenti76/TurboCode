@@ -49,10 +49,15 @@ nonisolated extension RemoteReasoningConfiguration {
 nonisolated enum RemoteReasoningRequestBody {
     static func adapt(
         _ data: Data,
-        directive: RemoteReasoningRequestDirective
+        directive: RemoteReasoningRequestDirective,
+        format: RemoteReasoningRequestFormat = .templateArguments
     ) throws -> Data {
         guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw RemoteReasoningRequestAdapterError.invalidRequestBody
+        }
+        if format == .fermion {
+            adaptForFermion(&object, directive: directive)
+            return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         }
         var templateArguments = object["chat_template_kwargs"] as? [String: Any] ?? [:]
         switch directive {
@@ -72,6 +77,23 @@ nonisolated enum RemoteReasoningRequestBody {
         object["chat_template_kwargs"] = templateArguments
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
+
+    /// Fermion rejects a negative budget with a 400, so "unlimited" leaves the
+    /// field out and the server applies its own effort-scaled limit.
+    private static func adaptForFermion(
+        _ object: inout [String: Any],
+        directive: RemoteReasoningRequestDirective
+    ) {
+        object.removeValue(forKey: "thinking_budget")
+        switch directive {
+        case .disabled:
+            object["reasoning_effort"] = RemoteReasoningConfiguration.serverLevelOff
+        case .tokenBudget(let tokens):
+            if tokens > 0 { object["thinking_budget"] = tokens }
+        case .effortLevel(let level):
+            object["reasoning_effort"] = level
+        }
+    }
 }
 
 /// Request-scoped adapter for endpoints whose chat template accepts a thinking
@@ -82,6 +104,7 @@ nonisolated final class RemoteReasoningRequestAdapter: URLProtocol,
     @unchecked Sendable {
     static let adapterHeader = "X-TurboCode-Reasoning-Adapter"
     static let directiveHeader = "X-TurboCode-Reasoning-Directive"
+    static let formatHeader = "X-TurboCode-Reasoning-Format"
     /// Directive header prefix for `.effortLevel`; budgets stay plain integers.
     static let effortPrefix = "effort:"
     private static let handledKey = "TurboCodeReasoningRequestHandled"
@@ -102,6 +125,9 @@ nonisolated final class RemoteReasoningRequestAdapter: URLProtocol,
         let mutable = (request as NSURLRequest).mutableCopy() as! NSMutableURLRequest
         do {
             let directive = try Self.directive(from: mutable)
+            let format = mutable.value(forHTTPHeaderField: Self.formatHeader)
+                .flatMap(RemoteReasoningRequestFormat.init(rawValue:)) ?? .templateArguments
+            mutable.setValue(nil, forHTTPHeaderField: Self.formatHeader)
             mutable.setValue(nil, forHTTPHeaderField: Self.adapterHeader)
             mutable.setValue(nil, forHTTPHeaderField: Self.directiveHeader)
             guard let body = Self.requestBody(from: mutable) else {
@@ -110,7 +136,8 @@ nonisolated final class RemoteReasoningRequestAdapter: URLProtocol,
             mutable.httpBodyStream = nil
             mutable.httpBody = try RemoteReasoningRequestBody.adapt(
                 body,
-                directive: directive
+                directive: directive,
+                format: format
             )
             URLProtocol.setProperty(true, forKey: Self.handledKey, in: mutable)
         } catch {

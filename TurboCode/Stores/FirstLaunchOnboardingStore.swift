@@ -92,7 +92,7 @@ final class FirstLaunchOnboardingStore {
     // MARK: Derived state
 
     var llamaServers: [DiscoveredModelServer] { servers.filter { $0.kind == .llamaServer } }
-    var otherServers: [DiscoveredModelServer] { servers.filter { $0.kind == .openAICompatible } }
+    var otherServers: [DiscoveredModelServer] { servers.filter { $0.kind != .llamaServer } }
     var notRunningPorts: [PortRow] { ports.filter { $0.state == .notRunning } }
     var checkingPorts: [PortRow] { ports.filter { $0.state == .checking } }
 
@@ -186,7 +186,7 @@ final class FirstLaunchOnboardingStore {
     func showReview() {
         guard let server = selectedServer else { return }
         displayName = OnboardingModelConfiguration.displayName(forModelID: server.primaryModelID)
-        if server.kind == .openAICompatible {
+        if !server.kind.reportsContextWindow {
             chosenContextWindow = OnboardingModelConfiguration.defaultContextWindow
         }
         saveError = nil
@@ -226,7 +226,7 @@ final class FirstLaunchOnboardingStore {
             server: server,
             modelID: server.primaryModelID,
             displayName: displayName,
-            chosenContextWindow: server.kind == .llamaServer ? nil : chosenContextWindow
+            chosenContextWindow: server.kind.reportsContextWindow ? nil : chosenContextWindow
         )
         do {
             let models = try config.completeModelSetup(localModel: model)

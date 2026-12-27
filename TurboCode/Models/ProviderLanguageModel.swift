@@ -114,6 +114,8 @@ struct ProviderLanguageModel: LanguageModel {
                 case .effortLevel(let level):
                     RemoteReasoningRequestAdapter.effortPrefix + level
                 }
+                headers[RemoteReasoningRequestAdapter.formatHeader] =
+                    configuration.model.reasoningConfiguration.requestFormat?.rawValue
                 sessionConfiguration.protocolClasses = [RemoteReasoningRequestAdapter.self]
             }
 

@@ -419,7 +419,7 @@ struct ReasoningSettingsView: View {
                             .tag(RemoteReasoningControlMode.serverManaged)
                         Text("Per-request token budget")
                             .tag(RemoteReasoningControlMode.requestTokenBudget)
-                        Text("Server effort levels (/props)")
+                        Text("Server effort levels")
                             .tag(RemoteReasoningControlMode.requestEffortLevel)
                     }
 
@@ -515,7 +515,7 @@ struct ReasoningSettingsView: View {
         case .requestTokenBudget:
             "TurboCode sends a thinking switch and the selected token budget with each request."
         case .requestEffortLevel:
-            "TurboCode reads the levels the chat template accepts from the server's /props and sends the selected one as reasoning_effort with each request."
+            "TurboCode reads the levels the server accepts and sends the selected one as reasoning_effort with each request."
         }
     }
 
@@ -566,13 +566,15 @@ struct ReasoningSettingsView: View {
         isDetectingEffortLevels = true
         reasoningSaveError = nil
         Task {
-            let levels = await LlamaServerRuntimeProbe.reasoningEffortLevels(from: url)
+            let contract = await LlamaServerRuntimeProbe.reasoningContract(from: url)
             isDetectingEffortLevels = false
             guard selectedModelID == modelID,
                   reasoningDraft.mode == .requestEffortLevel else { return }
-            reasoningDraft.serverEffortLevels = levels
-            if levels == nil {
-                reasoningSaveError = "The server does not report reasoning effort levels in /props."
+            reasoningDraft.serverEffortLevels = contract?.levels
+            // The levels only take effect in the fields this server reads.
+            reasoningDraft.requestFormat = contract?.format == .fermion ? .fermion : nil
+            if contract == nil {
+                reasoningSaveError = "The server does not report reasoning effort levels."
             }
         }
     }

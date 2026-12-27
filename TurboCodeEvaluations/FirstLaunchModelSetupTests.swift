@@ -175,6 +175,71 @@ struct FirstLaunchModelSetupTests {
         #expect(model.supportsVision == true)
     }
 
+    // MARK: Fermion
+
+    /// A trimmed copy of the `/health` fields Fermion 0.3.18 builds.
+    private let fermionHealth = #"""
+    {"status":"ok","brand_name":"Fermion Studio","model":"neutrino-2","model_display":"Neutrino-2",
+     "max_seq":65536,"effort":"medium","cached_tokens":0}
+    """#
+
+    @Test("Fermion is recognized from /health with its loaded context and no images")
+    func recognizesFermion() async {
+        let stub = StubHTTPClient(responses: [
+            "http://127.0.0.1:8000/v1/models": (200, #"{"data":[{"id":"neutrino-2"}]}"#),
+            "http://127.0.0.1:8000/props": (404, #"{"error":{"message":"not found"}}"#),
+            "http://127.0.0.1:8000/health": (200, fermionHealth),
+        ])
+        let server = await LocalModelServerDiscovery(http: stub)
+            .probe(baseURL: "127.0.0.1:8000", productHint: "vLLM")
+
+        #expect(server?.kind == .fermion)
+        #expect(server?.product == "Fermion")
+        #expect(server?.modelIDs == ["neutrino-2"])
+        #expect(server?.contextWindowTokens == 65_536)
+        #expect(server?.supportsVision == false)
+    }
+
+    @Test("Another server's /health is not read as Fermion's")
+    func rejectsOtherHealthBodies() {
+        #expect(FermionServerStatus(health: ["status": "ok"]) == nil)
+        #expect(FermionServerStatus(health: ["model": "other", "max_seq": 4_096]) == nil)
+        #expect(FermionServerStatus(health: ["brand_name": "Fermion Studio", "model": "neutrino-2"]) == nil)
+    }
+
+    @Test("Applying Fermion enables its levels, and leaving it drops them")
+    func applyingFermionFollowsTheServer() {
+        func apply(_ kind: LocalModelServerKind, to models: [RemoteModelConfig]) -> [RemoteModelConfig] {
+            OnboardingModelConfiguration.applyingLocalServer(
+                baseURL: "http://127.0.0.1:8000/v1", kind: kind,
+                modelID: "neutrino-2", contextWindow: 65_536, to: models
+            )
+        }
+        let fermion = apply(.fermion, to: [])
+        #expect(fermion[0].supportsVision == false)
+        #expect(fermion[0].reasoningConfiguration.mode == .requestEffortLevel)
+        #expect(fermion[0].reasoningConfiguration.requestFormat == .fermion)
+        #expect(fermion[0].reasoningConfiguration.serverEffortLevels?.contains("high") == true)
+
+        // llama-server keeps its own levels but must not inherit Fermion's.
+        let llama = apply(.llamaServer, to: fermion)
+        #expect(llama[0].reasoningConfiguration == .serverManaged)
+    }
+
+    @Test("Token budgets chosen by hand survive a switch to Fermion")
+    func applyingFermionKeepsTokenBudgets() {
+        let local = RemoteModelConfig(
+            id: "llama", name: "local", url: "http://127.0.0.1:8080/v1", modelName: "neutrino-2",
+            temperature: 0.6, reasoningConfiguration: .requestTokenBudget
+        )
+        let entry = OnboardingModelConfiguration.applyingLocalServer(
+            baseURL: "http://127.0.0.1:8000/v1", kind: .fermion,
+            modelID: "neutrino-2", contextWindow: 32_768, to: [local]
+        )[0]
+        #expect(entry.reasoningConfiguration.mode == .requestTokenBudget)
+        #expect(entry.reasoningConfiguration.requestFormat == .fermion)
+    }
+
     // MARK: Settings → Local Server
 
     @Test("Applying a server from Settings changes only the connection fields")

@@ -13,9 +13,15 @@ nonisolated enum LocalModelServerKind: String, Sendable, Equatable {
     /// maximum (524K for SenseNova), not what fits in memory, so the context
     /// window is never taken from the server.
     case mlxVLM
+    /// Fermion: it has no `/props`, but its `/health` reports the context it
+    /// was started with. Its models read text only.
+    case fermion
     /// Any other OpenAI-compatible server (LM Studio, Ollama, vLLM, …). Its
     /// context window cannot be read portably and is chosen by the user.
     case openAICompatible
+
+    /// Whether the context window comes from the server instead of the user.
+    var reportsContextWindow: Bool { self == .llamaServer || self == .fermion }
 }
 
 /// A server that answered `GET /v1/models` with at least one model.
@@ -27,9 +33,10 @@ nonisolated struct DiscoveredModelServer: Sendable, Equatable, Identifiable {
     let product: String
     /// Model identifiers in the order the server listed them.
     let modelIDs: [String]
-    /// `n_ctx` from llama-server's `/props`; nil for other servers.
+    /// The context the model was loaded with, from llama-server's `/props` or
+    /// Fermion's `/health`; nil for other servers.
     let contextWindowTokens: Int?
-    /// Vision support from llama-server's `/props`; nil for other servers.
+    /// Vision support where the server or its kind settles it; nil otherwise.
     let supportsVision: Bool?
 
     var id: String { baseURL }
@@ -93,7 +100,7 @@ nonisolated struct URLSessionOnboardingHTTPClient: OnboardingHTTPClient {
 
 /// Finds OpenAI-compatible model servers for first-launch onboarding.
 ///
-/// Discovery is read-only: it sends `GET /v1/models` and `GET /props` to
+/// Discovery is read-only: it sends `GET /v1/models`, `/props` and `/health` to
 /// loopback ports and to one address the user types. The tool-call probe is
 /// the only request that runs inference and is started explicitly by the
 /// review step, never by the scan. No credentials are sent anywhere.
@@ -176,21 +183,34 @@ nonisolated struct LocalModelServerDiscovery: Sendable {
             )
         }
 
-        // mlx_vlm.server answers `/health` beside `/v1`. Its loaded model goes
-        // first, because `/v1/models` may also list other cached models that
-        // are not in memory.
+        // Fermion and mlx_vlm.server both answer `/health` beside `/v1`, each
+        // with its own signature.
         let healthURL = baseValue.deletingLastPathComponent().appendingPathComponent("health")
         if let health = await http.get(healthURL, timeout: Self.listTimeout),
-           (200..<300).contains(health.status),
-           let loaded = Self.mlxVLMLoadedModel(fromHealth: health.body) {
-            return DiscoveredModelServer(
-                baseURL: base,
-                kind: .mlxVLM,
-                product: "MLX VLM",
-                modelIDs: [loaded] + modelIDs.filter { $0 != loaded },
-                contextWindowTokens: nil,
-                supportsVision: true
-            )
+           (200..<300).contains(health.status) {
+            if let object = (try? JSONSerialization.jsonObject(with: health.body)) as? [String: Any],
+               let status = FermionServerStatus(health: object) {
+                return DiscoveredModelServer(
+                    baseURL: base,
+                    kind: .fermion,
+                    product: "Fermion",
+                    modelIDs: [status.modelID] + modelIDs.filter { $0 != status.modelID },
+                    contextWindowTokens: status.contextSize,
+                    supportsVision: false
+                )
+            }
+            // The loaded model goes first, because `/v1/models` may also list
+            // other cached models that are not in memory.
+            if let loaded = Self.mlxVLMLoadedModel(fromHealth: health.body) {
+                return DiscoveredModelServer(
+                    baseURL: base,
+                    kind: .mlxVLM,
+                    product: "MLX VLM",
+                    modelIDs: [loaded] + modelIDs.filter { $0 != loaded },
+                    contextWindowTokens: nil,
+                    supportsVision: true
+                )
+            }
         }
         return DiscoveredModelServer(
             baseURL: base,

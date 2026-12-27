@@ -5,8 +5,8 @@ import SwiftUI
 ///
 /// The user names the kind of server and its address; everything else is
 /// read from the server: the loaded model's identifier (often a long Hugging
-/// Face path nobody should type), image support, and, for llama-server only,
-/// the context window. Detection preselects the kind, but the user's choice
+/// Face path nobody should type), image support, and, for llama-server and
+/// Fermion, the context window. Detection preselects the kind, but the user's choice
 /// wins, because the same port often runs different servers on different
 /// days. Nothing is written until Apply.
 struct LocalServerSettingsSection: View {
@@ -34,6 +34,7 @@ struct LocalServerSettingsSection: View {
             Picker("Server", selection: $kind) {
                 Text("llama-server").tag(LocalModelServerKind.llamaServer)
                 Text("MLX VLM").tag(LocalModelServerKind.mlxVLM)
+                Text("Fermion").tag(LocalModelServerKind.fermion)
                 Text("Other OpenAI-compatible").tag(LocalModelServerKind.openAICompatible)
             }
 
@@ -166,6 +167,8 @@ struct LocalServerSettingsSection: View {
             return vision ? "Supported" : "Not supported by the loaded model"
         case .mlxVLM:
             return "Supported"
+        case .fermion:
+            return "Not supported by the loaded model"
         case .openAICompatible:
             return "Off"
         }
@@ -183,6 +186,8 @@ struct LocalServerSettingsSection: View {
             "TurboCode reads the context window and image support from llama-server each time it starts."
         case .mlxVLM:
             "The context window is not read from MLX: the server reports the model's maximum, not what fits in memory. Start at 32K and raise it only if memory allows."
+        case .fermion:
+            "TurboCode reads the context window from Fermion. To change it, restart Fermion with another --ctx value."
         case .openAICompatible:
             "This server can't report its context window or image support, so they are set here."
         }
@@ -211,7 +216,8 @@ struct LocalServerSettingsSection: View {
             kind = switch entry.supportsVision {
             case nil: .llamaServer
             case true?: .mlxVLM
-            case false?: .openAICompatible
+            case false?:
+                entry.reasoningConfiguration.requestFormat == .fermion ? .fermion : .openAICompatible
             }
         } else {
             address = "http://127.0.0.1:8080/v1"
@@ -238,7 +244,7 @@ struct LocalServerSettingsSection: View {
             if !server.modelIDs.contains(modelID) {
                 modelID = server.primaryModelID
             }
-            if server.kind == .llamaServer, let reported = server.contextWindowTokens {
+            if server.kind.reportsContextWindow, let reported = server.contextWindowTokens {
                 contextWindow = reported
             }
         }

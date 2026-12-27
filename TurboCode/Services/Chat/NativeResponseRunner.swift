@@ -436,23 +436,53 @@ private actor ReasoningStreamProjection {
     }
 }
 
+/// What Fermion's `GET /health` says about the loaded model. Fermion has no
+/// `/props`; this is its only source for the context it was started with.
+nonisolated struct FermionServerStatus: Equatable, Sendable {
+    let modelID: String
+    let contextSize: Int
+
+    /// The levels Fermion documents for `reasoning_effort`. `/health` reports
+    /// only the current default, so the list cannot be read from the server.
+    static let reasoningEffortLevels = ["none", "low", "medium", "high", "xhigh"]
+
+    /// Nil unless the body is Fermion's: other servers also answer `/health`,
+    /// so the brand is required besides the two values used.
+    init?(health object: [String: Any]) {
+        guard let brand = object["brand_name"] as? String, brand.hasPrefix("Fermion"),
+              let model = object["model"] as? String, !model.isEmpty,
+              let context = (object["max_seq"] as? NSNumber)?.intValue, context > 0 else {
+            return nil
+        }
+        modelID = model
+        contextSize = context
+    }
+}
+
+/// Reasoning levels a server accepts and the request fields that carry them.
+nonisolated struct ServerReasoningContract: Equatable, Sendable {
+    let levels: [String]
+    let format: RemoteReasoningRequestFormat
+}
+
 /// Reads only server-owned runtime metadata. A failed probe is intentionally
 /// ignored: inference must remain available when an older llama-server build
 /// omits the endpoint or the local server is restarting.
 nonisolated enum LlamaServerRuntimeProbe {
     static func contextSize(from baseURL: String?) async -> Int? {
-        guard let object = await props(from: baseURL),
-              let settings = object["default_generation_settings"] as? [String: Any],
-              let value = settings["n_ctx"] as? NSNumber else {
-            return nil
+        if let object = await metadata("props", from: baseURL),
+           let settings = object["default_generation_settings"] as? [String: Any],
+           let value = settings["n_ctx"] as? NSNumber {
+            return value.intValue > 0 ? value.intValue : nil
         }
-        return value.intValue > 0 ? value.intValue : nil
+        // Asked second, so llama-server turns never pay for another request.
+        return await fermionStatus(from: baseURL)?.contextSize
     }
 
     /// A failed probe reports no vision: an unreachable server could not accept
     /// the image anyway, and the failure mode is a notice rather than a bad turn.
     static func supportsVision(from baseURL: String?) async -> Bool {
-        guard let object = await props(from: baseURL) else { return false }
+        guard let object = await metadata("props", from: baseURL) else { return false }
         return supportsVision(inProps: object)
     }
 
@@ -466,9 +496,17 @@ nonisolated enum LlamaServerRuntimeProbe {
     /// Nil when the server is unreachable or the template does not declare
     /// `supports_reasoning_effort`; callers must then not send the field,
     /// because a template may reject unknown levels with an exception.
-    static func reasoningEffortLevels(from baseURL: String?) async -> [String]? {
-        guard let object = await props(from: baseURL) else { return nil }
-        return reasoningEffortLevels(inProps: object)
+    static func reasoningContract(from baseURL: String?) async -> ServerReasoningContract? {
+        if let object = await metadata("props", from: baseURL) {
+            return reasoningEffortLevels(inProps: object).map {
+                ServerReasoningContract(levels: $0, format: .templateArguments)
+            }
+        }
+        guard await fermionStatus(from: baseURL) != nil else { return nil }
+        return ServerReasoningContract(
+            levels: FermionServerStatus.reasoningEffortLevels,
+            format: .fermion
+        )
     }
 
     static func reasoningEffortLevels(inProps object: [String: Any]) -> [String]? {
@@ -481,12 +519,16 @@ nonisolated enum LlamaServerRuntimeProbe {
         return cleaned.isEmpty ? nil : cleaned
     }
 
-    private static func props(from baseURL: String?) async -> [String: Any]? {
+    private static func fermionStatus(from baseURL: String?) async -> FermionServerStatus? {
+        await metadata("health", from: baseURL).flatMap(FermionServerStatus.init(health:))
+    }
+
+    private static func metadata(_ path: String, from baseURL: String?) async -> [String: Any]? {
         guard let baseURL,
               let base = URL(string: baseURL) else { return nil }
 
         let endpoint = base.deletingLastPathComponent()
-            .appendingPathComponent("props")
+            .appendingPathComponent(path)
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
         request.timeoutInterval = 1.5

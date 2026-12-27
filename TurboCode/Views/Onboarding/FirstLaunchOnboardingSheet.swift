@@ -240,7 +240,7 @@ private struct OnboardingDiscoveryStep: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if server.kind == .llamaServer {
+                if server.kind.reportsContextWindow {
                     if let context = server.contextWindowTokens {
                         OnboardingChip(text: "\(context.contextLabel) context · auto", positive: true)
                     }
@@ -334,7 +334,7 @@ private struct OnboardingReviewStep: View {
                     .textFieldStyle(.roundedBorder)
             }
 
-            if server.kind == .openAICompatible {
+            if !server.kind.reportsContextWindow {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Context window").font(AppTypography.controlEmphasized)
                     Picker("Context window", selection: $store.chosenContextWindow) {
@@ -352,15 +352,15 @@ private struct OnboardingReviewStep: View {
 
             Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow {
-                    if server.kind == .llamaServer {
+                    if server.kind.reportsContextWindow {
                         tile("Context window",
                              value: server.contextWindowTokens.map { $0.formatted() } ?? "—",
-                             note: "Read from llama-server")
+                             note: "Read from \(server.product)")
                     }
                     toolTile(server)
                     tile("Vision",
                          value: server.supportsVision == true ? "On" : "Off",
-                         note: server.kind == .llamaServer ? "Follows the loaded model" : "Not reported by this server")
+                         note: visionNote(server))
                 }
             }
 
@@ -396,7 +396,16 @@ private struct OnboardingReviewStep: View {
         if case .finished(let result) = store.toolCheck, result != .passed {
             return "Tool calls did not respond"
         }
-        return server.kind == .llamaServer ? "Nothing to configure" : "One setting we can’t read"
+        return server.kind.reportsContextWindow ? "Nothing to configure" : "One setting we can’t read"
+    }
+
+    private func visionNote(_ server: DiscoveredModelServer) -> String {
+        switch server.kind {
+        case .llamaServer: "Follows the loaded model"
+        case .fermion: "The model reads text only"
+        case .mlxVLM: "On for every MLX VLM model"
+        case .openAICompatible: "Not reported by this server"
+        }
     }
 
     private func tile(_ label: String, value: String, note: String) -> some View {

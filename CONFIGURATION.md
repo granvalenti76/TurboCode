@@ -21,7 +21,9 @@ layout and opens a setup sheet instead of writing a default model catalog:
    `apc_enabled` is listed as MLX VLM (`mlx_vlm.server`): its loaded model is
    preselected and images are on, but its reported context limit is the
    model's maximum rather than what fits in memory, so the context is chosen.
-3. **Review.** For llama-server nothing has to be entered. For other
+   A server whose `GET /health` carries Fermion's name is listed as Fermion,
+   with the context window it was started with.
+3. **Review.** For llama-server and Fermion nothing has to be entered. For other
    OpenAI-compatible servers, choose the context window the model was loaded
    with. A short request asks the model to call a test tool; the result is
    shown but does not block setup.
@@ -38,15 +40,18 @@ To start a llama-server with the recommended model and flags, see
 
 **Settings → Providers → Local Server** points the `llama` entry at a running
 server without editing `models.json`. Choose the kind of server (llama-server,
-MLX VLM, or another OpenAI-compatible server) and its address; the same
+MLX VLM, Fermion, or another OpenAI-compatible server) and its address; the same
 detection as the setup sheet fills in the loaded model and image support, and
 preselects the kind it recognizes. The context window starts at 32K and is
-read from the server only for llama-server.
+read from the server only for llama-server and Fermion.
 
 **Apply** rewrites only the entry's address, model, context window and
 `supportsVision` (unset for llama-server, `true` for MLX VLM, `false`
-otherwise). Its display name, temperature, reasoning control and every other
-model are kept; the display name follows the model only when the model
+otherwise). For Fermion it also stores the reasoning levels in
+`reasoningConfiguration`, with `"requestFormat": "fermion"` so they are sent in
+the fields Fermion reads; choosing another server removes both. Token budgets
+set by hand are kept. The display name, temperature and every other model are
+kept; the display name follows the model only when the model
 changes. The file is re-read just before the write, so hand edits made while
 Settings was open are preserved.
 

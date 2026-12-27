@@ -23,20 +23,50 @@ nonisolated enum OnboardingModelConfiguration {
     /// What each server kind means for the persisted vision override.
     /// llama-server stays unset so the runtime keeps asking `/props` and
     /// follows a model reload; mlx_vlm has no `/props`, so its answer is
-    /// written down; other servers cannot be asked and default to no images.
+    /// written down; Fermion's models read text only; other servers cannot be
+    /// asked and default to no images.
     static func supportsVision(for kind: LocalModelServerKind) -> Bool? {
         switch kind {
         case .llamaServer: nil
         case .mlxVLM: true
-        case .openAICompatible: false
+        case .fermion, .openAICompatible: false
         }
+    }
+
+    /// The reasoning contract after pointing an entry at this kind of server.
+    ///
+    /// Named levels are a detected value, so they never outlive the server
+    /// that declared them. Token budgets are a deliberate choice and are kept;
+    /// only the field names used to send them follow the server.
+    static func reasoning(
+        _ current: RemoteReasoningConfiguration,
+        for kind: LocalModelServerKind
+    ) -> RemoteReasoningConfiguration {
+        var reasoning = current
+        if kind == .fermion {
+            reasoning.requestFormat = .fermion
+            if reasoning.mode != .requestTokenBudget {
+                reasoning.mode = .requestEffortLevel
+                reasoning.serverEffortLevels = FermionServerStatus.reasoningEffortLevels
+            }
+            return reasoning
+        }
+        // llama-server keeps the levels it declared itself, not Fermion's.
+        if reasoning.mode == .requestEffortLevel,
+           kind != .llamaServer || reasoning.requestFormat == .fermion {
+            reasoning.mode = .serverManaged
+            reasoning.serverEffortLevels = nil
+        }
+        reasoning.requestFormat = nil
+        return reasoning
     }
 
     /// Points the local entry at a server chosen in Settings.
     ///
-    /// Only the connection fields change: address, model, context window and
-    /// vision. The display name, temperature, reasoning contract and every
-    /// other model are kept, because they may have been tuned by hand. The
+    /// Only the connection fields change: address, model, context window,
+    /// vision, and the reasoning fields tied to the kind of server (see
+    /// `reasoning(_:for:)`). The display name, temperature and every other
+    /// model are kept, because they may have been tuned by hand. The
     /// display name follows the model only when the model itself changes, so
     /// the sidebar never shows the name of a model that is no longer loaded.
     /// Without a local entry one is appended with the onboarding defaults.
@@ -55,6 +85,7 @@ nonisolated enum OnboardingModelConfiguration {
                 url: baseURL,
                 modelName: modelID,
                 temperature: 0.6,
+                reasoningConfiguration: reasoning(.serverManaged, for: kind),
                 supportsVision: supportsVision(for: kind),
                 contextWindowTokens: contextWindow
             ))
@@ -68,15 +99,7 @@ nonisolated enum OnboardingModelConfiguration {
         entry.modelName = modelID
         entry.contextWindowTokens = contextWindow
         entry.supportsVision = supportsVision(for: kind)
-        // Named effort levels come from llama-server's `/props`. Any other
-        // server cannot declare them, and levels stored for an earlier
-        // llama-server would be sent to a template that ignores them, so
-        // reasoning returns to the server's own default. Token budgets are
-        // left alone: they are a deliberate choice, not a detected value.
-        if kind != .llamaServer, entry.reasoningConfiguration.mode == .requestEffortLevel {
-            entry.reasoningConfiguration.mode = .serverManaged
-            entry.reasoningConfiguration.serverEffortLevels = nil
-        }
+        entry.reasoningConfiguration = reasoning(entry.reasoningConfiguration, for: kind)
         entry.enabled = true
         models[index] = entry
         return models
@@ -87,6 +110,7 @@ nonisolated enum OnboardingModelConfiguration {
     /// - For llama-server the context comes from `/props` and vision stays
     ///   unset, so the runtime keeps asking the server and follows a model
     ///   reload without another onboarding.
+    /// - For Fermion the context comes from `/health` and vision is `false`.
     /// - For mlx_vlm the user's context choice is stored (its reported limit
     ///   is the model maximum, not what fits in memory) and vision is written
     ///   as `true`, because the runtime probe only understands `/props`.
@@ -102,7 +126,7 @@ nonisolated enum OnboardingModelConfiguration {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let context: Int
         switch server.kind {
-        case .llamaServer:
+        case .llamaServer, .fermion:
             context = server.contextWindowTokens ?? chosenContextWindow ?? defaultContextWindow
         case .mlxVLM, .openAICompatible:
             context = chosenContextWindow ?? defaultContextWindow
@@ -113,6 +137,7 @@ nonisolated enum OnboardingModelConfiguration {
             url: server.baseURL,
             modelName: modelID,
             temperature: 0.6,
+            reasoningConfiguration: reasoning(.serverManaged, for: server.kind),
             supportsVision: supportsVision(for: server.kind),
             contextWindowTokens: context
         )

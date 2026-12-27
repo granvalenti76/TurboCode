@@ -199,6 +199,37 @@ struct RemoteReasoningRequestTests {
         #expect(object["thinking_budget_tokens"] == nil)
     }
 
+    @Test("Fermion receives its own field names at the root of the body")
+    func fermionAdaptationUsesRootFields() throws {
+        let data = try JSONSerialization.data(withJSONObject: ["model": "neutrino-2"])
+        func adapted(_ directive: RemoteReasoningRequestDirective) throws -> [String: Any] {
+            let body = try RemoteReasoningRequestBody.adapt(data, directive: directive, format: .fermion)
+            return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        }
+
+        #expect(try adapted(.effortLevel("high"))["reasoning_effort"] as? String == "high")
+        #expect(try adapted(.effortLevel("high"))["chat_template_kwargs"] == nil)
+        #expect(try adapted(.disabled)["reasoning_effort"] as? String == "none")
+        #expect(try adapted(.tokenBudget(2_048))["thinking_budget"] as? Int == 2_048)
+        // Fermion answers 400 to a negative budget.
+        #expect(try adapted(.tokenBudget(-1))["thinking_budget"] == nil)
+    }
+
+    @Test("The request format survives models.json and stays unset for older records")
+    func requestFormatRoundTrips() throws {
+        let fermion = RemoteReasoningConfiguration(
+            mode: .requestEffortLevel, serverEffortLevels: ["low"], requestFormat: .fermion
+        )
+        let decoded = try JSONDecoder().decode(
+            RemoteReasoningConfiguration.self, from: JSONEncoder().encode(fermion)
+        )
+        #expect(decoded == fermion)
+        let older = try JSONDecoder().decode(
+            RemoteReasoningConfiguration.self, from: Data(#"{"mode":"requestEffortLevel"}"#.utf8)
+        )
+        #expect(older.requestFormat == nil)
+    }
+
     @Test("Composer options follow the server-declared levels")
     func composerOptionsFollowServerLevels() {
         let model = RemoteModelConfig(

@@ -1,7 +1,7 @@
 # Running TurboCode with llama-server
 
 TurboCode works with any local inference server that speaks the OpenAI chat
-completions API: llama-server, MLX VLM, LM Studio, Ollama, vLLM and others.
+completions API: llama-server, MLX VLM, Fermion, LM Studio, Ollama, vLLM and others.
 For the best experience, use **llama-server** from
 [llama.cpp](https://github.com/ggml-org/llama.cpp).
 
@@ -128,7 +128,7 @@ any client change the server's global settings.
 
 ## Other servers
 
-TurboCode tells three kinds of server apart, both on first launch and in
+TurboCode tells four kinds of server apart, both on first launch and in
 **Settings → Providers → Local Server**. Every kind must answer
 `GET /v1/models`; what else it answers decides the kind.
 
@@ -136,7 +136,8 @@ TurboCode tells three kinds of server apart, both on first launch and in
 |---|---|---|---|
 | llama-server | `GET /props` with `n_ctx` | Read from the server, follows a reload | Read from `/props` |
 | MLX VLM (`mlx_vlm.server`) | `GET /health` with `loaded_model`, `model_ready` and `apc_enabled` | Chosen by you | On |
-| Any other OpenAI-compatible server (LM Studio, Ollama, vLLM, …) | Neither of the above | Chosen by you | Off |
+| Fermion | `GET /health` with a Fermion `brand_name`, `model` and `max_seq` | Read from the server, follows a restart | Off |
+| Any other OpenAI-compatible server (LM Studio, Ollama, vLLM, …) | None of the above | Chosen by you | Off |
 
 ### MLX VLM
 
@@ -152,6 +153,23 @@ framework. TurboCode recognizes its server from the `/health` response:
   theoretical maximum (524K for SenseNova), not what fits in memory, so
   TurboCode never takes it from the server.
 - **Reasoning levels** are not read: MLX VLM has no `/props`.
+
+### Fermion
+
+[Fermion](https://www.fermionresearch.com/docs/) runs Neutrino models on Apple
+silicon. Choose **Fermion** in **Settings → Providers → Local Server** and enter
+its address, `http://127.0.0.1:8000/v1` by default.
+
+- **Context window** is the one Fermion was started with. To change it, restart
+  the server with another `--ctx` value, for example
+  `fermion serve neutrino-2 --ctx 65536`.
+- **Cache hit** in the composer comes from the cached tokens Fermion reports
+  with each answer.
+- **Reasoning levels** are `none`, `low`, `medium`, `high` and `xhigh`. TurboCode
+  sends the one chosen in the composer as `reasoning_effort`.
+  Changing it mid-chat makes Fermion read the whole conversation again once,
+  because the level is part of the cached prompt.
+- **Image input** is off, because Neutrino-2 reads text only.
 
 ## Server endpoints
 

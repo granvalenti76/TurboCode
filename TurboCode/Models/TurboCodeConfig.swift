@@ -773,6 +773,18 @@ nonisolated public enum RemoteReasoningControlMode: String, Codable, Hashable, S
     case requestEffortLevel
 }
 
+/// Where a local server reads per-request reasoning fields. Set from the kind
+/// of server detected, never from the model name.
+nonisolated public enum RemoteReasoningRequestFormat: String, Codable, Hashable, Sendable {
+    /// llama-server: `chat_template_kwargs.reasoning_effort` and
+    /// `thinking_budget_tokens`. Also what an unset value means.
+    case templateArguments
+    /// Fermion: `reasoning_effort` and `thinking_budget` at the root of the
+    /// body. It ignores the llama-server names without an error, so sending
+    /// those would leave the composer's choice with no effect.
+    case fermion
+}
+
 /// How a request turns thinking off when the composer's Off is chosen. Only
 /// Anthropic records set it, from the capabilities `/v1/models` reports;
 /// other records leave it nil and keep their existing Off behavior.
@@ -804,6 +816,8 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
     var selectedServerLevel: String? = nil
     /// Set only for providers whose Off needs a specific request shape.
     public var thinkingOffMode: RemoteThinkingOffMode?
+    /// Nil keeps the llama-server field names existing records were written for.
+    public var requestFormat: RemoteReasoningRequestFormat?
 
     public init(
         mode: RemoteReasoningControlMode = .serverManaged,
@@ -812,7 +826,8 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         highTokenBudget: Int = 8_192,
         maximumTokenBudget: Int? = nil,
         serverEffortLevels: [String]? = nil,
-        thinkingOffMode: RemoteThinkingOffMode? = nil
+        thinkingOffMode: RemoteThinkingOffMode? = nil,
+        requestFormat: RemoteReasoningRequestFormat? = nil
     ) {
         self.mode = mode
         self.lowTokenBudget = lowTokenBudget
@@ -821,6 +836,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         self.maximumTokenBudget = maximumTokenBudget
         self.serverEffortLevels = serverEffortLevels
         self.thinkingOffMode = thinkingOffMode
+        self.requestFormat = requestFormat
     }
 
     /// Whether the composer may offer Off for this model.
@@ -833,7 +849,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
 
     private enum CodingKeys: String, CodingKey {
         case mode, lowTokenBudget, mediumTokenBudget, highTokenBudget
-        case maximumTokenBudget, serverEffortLevels, thinkingOffMode
+        case maximumTokenBudget, serverEffortLevels, thinkingOffMode, requestFormat
     }
 
     public init(from decoder: Decoder) throws {
@@ -848,6 +864,7 @@ nonisolated public struct RemoteReasoningConfiguration: Codable, Hashable, Senda
         maximumTokenBudget = try values.decodeIfPresent(Int.self, forKey: .maximumTokenBudget)
         serverEffortLevels = try values.decodeIfPresent([String].self, forKey: .serverEffortLevels)
         thinkingOffMode = try values.decodeIfPresent(RemoteThinkingOffMode.self, forKey: .thinkingOffMode)
+        requestFormat = try values.decodeIfPresent(RemoteReasoningRequestFormat.self, forKey: .requestFormat)
     }
 
     /// The server's own levels when this mode uses them, in its order.
@@ -929,7 +946,7 @@ nonisolated private enum RemoteReasoningConfigurationError: LocalizedError {
         case .invalidBudget(let field):
             "\(field) must be between 1 and 1,048,576 tokens."
         case .noEffortLevels:
-            "The server does not report reasoning effort levels in /props."
+            "The server does not report reasoning effort levels."
         }
     }
 }
